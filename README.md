@@ -421,3 +421,85 @@ The next development milestones will introduce item
 catalog management, warehouse and site management,
 authenticated actor tracking, role-based access control,
 and a frontend inventory transaction dashboard.
+
+
+## BullMQ Client Data Import Automation
+
+### Overview
+
+StockRoom implements a Redis-backed background data
+import workflow using BullMQ, TypeScript, Prisma ORM,
+and PostgreSQL.
+
+The system processes CSV inventory movements, validates
+source records, automatically normalizes inconsistent
+values, detects duplicate references, and persists
+accepted transactions into an append-only ledger.
+
+### Implemented Features
+
+- Independent BullMQ producer and worker
+- CSV parsing and header validation
+- Automatic data normalization
+- Row-by-row classification and processing reasons
+- Persistent source reference uniqueness
+- Idempotent database imports
+- Conflicting transaction detection
+- JSON and CSV report generation
+- Automated validation and integration tests
+- Append-only ledger regression testing
+
+### Verified Synthetic Dataset Results
+
+| Metric | First import | Second import |
+|--------|-------------:|--------------:|
+| Total rows | 12 | 12 |
+| Loaded | 5 | 5 |
+| Corrected | 3 | 3 |
+| Skipped | 4 | 4 |
+| Newly inserted | 8 | 0 |
+| Existing records reused | 0 | 8 |
+
+Conflicting source references are rejected without
+modifying historical inventory transactions.
+
+### Development Commands
+
+Execute from the backend directory:
+
+- npm run typecheck
+- npm run typecheck:tests
+- npm run build
+- npm run worker:client-data
+- npm run job:client-data -- "path-to-sample.csv"
+- npm run test:import
+- npm run test:ledger
+
+### Environment Requirements
+
+- Node.js 22
+- PostgreSQL 16
+- Redis 7.4
+- Docker Compose
+- Prisma ORM
+- BullMQ 5
+
+The import worker requires the isolated
+stockroom_import_test database.
+
+The ledger regression tests require the isolated
+stockroom_ledger_test database.
+
+Apply migrations and generate the Prisma Client
+before running the test suites.
+
+### Data Privacy
+
+Development uses synthetic records only.
+
+Confidential client datasets, environment variables,
+generated Prisma files and import reports must not
+be committed to GitHub.
+
+Production deployment requires approved data mappings,
+authentication, access controls and retention policies.

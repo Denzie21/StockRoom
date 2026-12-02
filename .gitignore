@@ -171,3 +171,7 @@ dist/
 
 # Generated Prisma client
 backend/src/generated/prisma/
+
+# Local client import data and reports
+backend/reports/
+backend/data/
