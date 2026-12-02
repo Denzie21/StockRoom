@@ -1,0 +1,25 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model StockMovement {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  itemId   String @map("item_id")
+  siteId   String @map("site_id")
+  quantity Int
+  actorId  String @map("actor_id")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([itemId, siteId])
+  @@index([actorId])
+  @@index([createdAt])
+  @@map("stock_movements")
+}
