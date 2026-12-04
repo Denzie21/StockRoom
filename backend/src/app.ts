@@ -2,6 +2,7 @@
 import express from "express";
 import cors from "cors";
 
+import { env } from "./config/env";
 import healthRoutes from "./routes/health.routes";
 import movementRoutes from "./routes/movement.routes";
 
@@ -33,6 +34,13 @@ app.get("/", (_req, res) => {
 
 app.use("/api/health", healthRoutes);
 
-app.use("/api", movementRoutes);
+// Restrict inventory routes until authentication
+// has been implemented.
+if (
+  env.NODE_ENV === "development" ||
+  env.NODE_ENV === "test"
+) {
+  app.use("/api", movementRoutes);
+}
 
 export default app;
