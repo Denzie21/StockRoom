@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc",
+    "build": "prisma generate --no-hints && tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "test:ledger": "tsx --test tests/movement.test.ts",
