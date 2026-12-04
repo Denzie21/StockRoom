@@ -1,11 +1,12 @@
 
-
 import { env } from "./config/env";
 import app from "./app";
+
 import {
   postgresPool,
   checkPostgresConnection,
 } from "./config/postgres";
+
 import {
   redisClient,
   connectRedis,
@@ -16,6 +17,7 @@ async function startServer(): Promise<void> {
   try {
     console.log("Initializing StockRoom services...");
 
+    // Verify PostgreSQL connectivity.
     const postgresConnected =
       await checkPostgresConnection();
 
@@ -25,6 +27,7 @@ async function startServer(): Promise<void> {
 
     console.log("PostgreSQL connected successfully");
 
+    // Establish Redis connectivity.
     await connectRedis();
 
     const redisConnected =
@@ -36,13 +39,16 @@ async function startServer(): Promise<void> {
 
     console.log("Redis connected successfully");
 
+    // Start the HTTP server.
+    // Render requires binding to 0.0.0.0.
     const server = app.listen(
       env.PORT,
-      "127.0.0.1",
+      "0.0.0.0",
       () => {
         console.log("==============================");
         console.log("StockRoom API is running");
         console.log(`Environment: ${env.NODE_ENV}`);
+        console.log(`Port: ${env.PORT}`);
         console.log(`Server: http://localhost:${env.PORT}`);
         console.log(`Health: http://localhost:${env.PORT}/api/health`);
         console.log(`Readiness: http://localhost:${env.PORT}/api/health/ready`);
@@ -68,9 +74,11 @@ async function startServer(): Promise<void> {
           }
 
           console.log("Database connections closed");
+
           process.exit(0);
         } catch (error) {
           console.error("Shutdown failed:", error);
+
           process.exit(1);
         }
       });
@@ -78,6 +86,7 @@ async function startServer(): Promise<void> {
 
     process.on("SIGINT", shutdown);
     process.on("SIGTERM", shutdown);
+
   } catch (error) {
     console.error("StockRoom startup failed:", error);
 
@@ -86,6 +95,7 @@ async function startServer(): Promise<void> {
     }
 
     await postgresPool.end();
+
     process.exit(1);
   }
 }
