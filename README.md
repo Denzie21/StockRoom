@@ -270,3 +270,154 @@ Development is supported by AI-assisted coding,
 with local implementation, debugging, configuration,
 and verification performed by the developer.
 
+
+## Stock Movement Ledger API
+
+### Development Milestone
+
+The Stock Movement Ledger API provides an append-only
+inventory transaction system using Express, TypeScript,
+Prisma ORM, and PostgreSQL.
+
+Every inventory adjustment creates a permanent movement
+record containing an item identifier, site identifier,
+signed quantity, actor identifier, and creation timestamp.
+
+Stock on hand is calculated dynamically by summing all
+movements belonging to the same item and site.
+
+### Implemented Features
+
+- Stock movement creation and retrieval
+- Positive and negative quantity adjustments
+- Dynamic stock on hand aggregation
+- Actor and timestamp tracking
+- Input validation
+- Append-only API architecture
+- PostgreSQL constraints and mutation protection triggers
+- Automated integration testing
+- Dedicated PostgreSQL test database
+
+### API Endpoints
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | /api/movements | Create a movement |
+| GET | /api/movements | Retrieve movement history |
+| GET | /api/movements/:id | Retrieve a movement |
+| GET | /api/stock-on-hand | Calculate stock balance |
+
+Movement update and delete endpoints are intentionally
+not implemented. PUT, PATCH, and DELETE requests against
+existing movement resources return HTTP 404.
+
+### Example Movement
+
+```json
+{
+  "itemId": "ITEM-001",
+  "siteId": "SITE-001",
+  "quantity": 100,
+  "actorId": "USER-001"
+}
+```
+
+Positive quantities represent incoming stock.
+Negative quantities represent outgoing stock.
+
+### Stock Calculation Example
+
+| Movement | Quantity | Running Balance |
+|----------|----------|-----------------|
+| Stock received | +100 | 100 |
+| Stock issued | -25 | 75 |
+| Stock received | +50 | 125 |
+
+Stock on hand: 125 units.
+
+### Prisma Database Setup
+
+Run the following commands from the backend directory
+after configuring the root environment file and starting
+the PostgreSQL container.
+
+```bash
+npm ci
+npx prisma migrate deploy
+npx prisma generate
+npm run build
+npm run dev
+```
+
+### Database Integrity
+
+PostgreSQL constraints reject zero-quantity movements
+and empty identifiers.
+
+Database triggers prevent UPDATE, DELETE, and TRUNCATE
+operations on the stock movement ledger.
+
+Incorrect movements must be corrected by appending
+compensating transactions instead of modifying history.
+
+### Automated Testing
+
+The ledger integration tests use the Node.js test runner
+and a dedicated PostgreSQL database.
+
+Test coverage includes:
+
+- Stock on hand aggregation
+- Actor and timestamp persistence
+- Item and site isolation
+- Zero stock for items without movements
+- Invalid quantity rejection
+- Missing actor rejection
+- API update and delete rejection
+- Direct database mutation protection
+
+Create the stockroom_ledger_test database before running
+the test suite.
+
+For Windows PowerShell, run from the backend directory:
+
+```powershell
+$previousDb = $env:POSTGRES_DB
+$previousNodeEnv = $env:NODE_ENV
+
+try {
+    $env:POSTGRES_DB = "stockroom_ledger_test"
+    $env:NODE_ENV = "test"
+
+    npx.cmd --no-install prisma migrate deploy
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Migration failed"
+    }
+
+    npm.cmd run test:ledger
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Integration tests failed"
+    }
+}
+finally {
+    $env:POSTGRES_DB = $previousDb
+    $env:NODE_ENV = $previousNodeEnv
+}
+```
+
+### Current Limitations
+
+- Actor identifiers are supplied by API callers.
+- Authentication and authorization are planned.
+- Item and site identifiers are not yet foreign keys.
+- Negative stock balances are currently permitted.
+- Inventory quantities are represented as whole units.
+
+### Future Development
+
+The next development milestones will introduce item
+catalog management, warehouse and site management,
+authenticated actor tracking, role-based access control,
+and a frontend inventory transaction dashboard.

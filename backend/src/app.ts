@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 
 import healthRoutes from "./routes/health.routes";
+import movementRoutes from "./routes/movement.routes";
 
 const app = express();
 
@@ -31,5 +32,7 @@ app.get("/", (_req, res) => {
 });
 
 app.use("/api/health", healthRoutes);
+
+app.use("/api", movementRoutes);
 
 export default app;

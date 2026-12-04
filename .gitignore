@@ -168,3 +168,17 @@ node_modules/
 dist/
 # Local VS Code settings
 .vscode/
+
+# Generated Prisma client
+backend/src/generated/prisma/
+
+# Generated Prisma files and local import data
+/backend/src/generated/
+/backend/reports/
+/backend/data/
+
+# Local AI development tools
+/backend/.agents/
+/backend/.claude/
+/backend/.windsurf/
+/backend/skills-lock.json
