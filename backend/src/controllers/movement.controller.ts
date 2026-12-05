@@ -1,0 +1,121 @@
+
+import type {
+  Request,
+  Response,
+} from "express";
+
+import {
+  movementService,
+  MovementValidationError,
+} from "../services/movement.service";
+
+import {
+  getAuthContext,
+} from "../middleware/auth.middleware";
+
+function handleError(
+  error: unknown,
+  res: Response
+): void {
+  if (error instanceof MovementValidationError) {
+    res.status(400).json({
+      error: error.message,
+    });
+
+    return;
+  }
+
+  console.error("Movement API error");
+
+  res.status(500).json({
+    error: "Internal server error",
+  });
+}
+
+export async function createMovement(
+  req: Request,
+  res: Response
+): Promise<void> {
+  try {
+    const { user } = getAuthContext(res);
+
+    const movement =
+      await movementService.createMovement({
+        itemId: req.body?.itemId,
+        siteId: req.body?.siteId,
+        quantity: req.body?.quantity,
+
+        // Never trust a client-supplied actor ID.
+        actorId: user.id,
+      });
+
+    res.status(201).json({
+      message: "Stock movement created successfully",
+      movement,
+    });
+
+  } catch (error) {
+    handleError(error, res);
+  }
+}
+
+export async function getMovement(
+  req: Request,
+  res: Response
+): Promise<void> {
+  try {
+    const movement =
+      await movementService.getMovement(
+        req.params.id
+      );
+
+    if (!movement) {
+      res.status(404).json({
+        error: "Stock movement not found",
+      });
+
+      return;
+    }
+
+    res.status(200).json({ movement });
+
+  } catch (error) {
+    handleError(error, res);
+  }
+}
+
+export async function getMovements(
+  req: Request,
+  res: Response
+): Promise<void> {
+  try {
+    const movements =
+      await movementService.getMovements(
+        req.query.itemId,
+        req.query.siteId
+      );
+
+    res.status(200).json({ movements });
+
+  } catch (error) {
+    handleError(error, res);
+  }
+}
+
+export async function getStockOnHand(
+  req: Request,
+  res: Response
+): Promise<void> {
+  try {
+    const stock =
+      await movementService.getStockOnHand(
+        req.query.itemId,
+        req.query.siteId
+      );
+
+    res.status(200).json(stock);
+
+  } catch (error) {
+    handleError(error, res);
+  }
+}

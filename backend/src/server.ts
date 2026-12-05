@@ -1,6 +1,7 @@
 
 import { env } from "./config/env";
 import app from "./app";
+import { prisma } from "./config/prisma";
 
 import {
   postgresPool,
@@ -17,7 +18,6 @@ async function startServer(): Promise<void> {
   try {
     console.log("Initializing StockRoom services...");
 
-    // Verify PostgreSQL connectivity.
     const postgresConnected =
       await checkPostgresConnection();
 
@@ -27,7 +27,10 @@ async function startServer(): Promise<void> {
 
     console.log("PostgreSQL connected successfully");
 
-    // Establish Redis connectivity.
+    await prisma.$connect();
+
+    console.log("Prisma connected successfully");
+
     await connectRedis();
 
     const redisConnected =
@@ -39,17 +42,16 @@ async function startServer(): Promise<void> {
 
     console.log("Redis connected successfully");
 
-    // Start the HTTP server.
-    // Render requires binding to 0.0.0.0.
     const server = app.listen(
       env.PORT,
-      "0.0.0.0",
+      env.NODE_ENV === "production"
+        ? "0.0.0.0"
+        : "127.0.0.1",
       () => {
         console.log("==============================");
         console.log("StockRoom API is running");
         console.log(`Environment: ${env.NODE_ENV}`);
         console.log(`Port: ${env.PORT}`);
-        console.log(`Server: http://localhost:${env.PORT}`);
         console.log(`Health: http://localhost:${env.PORT}/api/health`);
         console.log(`Readiness: http://localhost:${env.PORT}/api/health/ready`);
         console.log("==============================");
@@ -67,6 +69,8 @@ async function startServer(): Promise<void> {
 
       server.close(async () => {
         try {
+          await prisma.$disconnect();
+
           await postgresPool.end();
 
           if (redisClient.isOpen) {
@@ -78,7 +82,6 @@ async function startServer(): Promise<void> {
           process.exit(0);
         } catch (error) {
           console.error("Shutdown failed:", error);
-
           process.exit(1);
         }
       });
@@ -94,7 +97,10 @@ async function startServer(): Promise<void> {
       redisClient.destroy();
     }
 
-    await postgresPool.end();
+    await Promise.allSettled([
+      prisma.$disconnect(),
+      postgresPool.end(),
+    ]);
 
     process.exit(1);
   }

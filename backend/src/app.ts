@@ -2,34 +2,130 @@
 import express from "express";
 import cors from "cors";
 
+import { env } from "./config/env";
+
 import healthRoutes from "./routes/health.routes";
+import authRoutes from "./routes/auth.routes";
+import movementRoutes from "./routes/movement.routes";
 
 const app = express();
 
-const allowedOrigins = [
-  "http://localhost:5173",
-  process.env.FRONTEND_URL,
-].filter(
-  (origin): origin is string =>
-    Boolean(origin)
-);
+// ============================================
+// 1. SECURITY CONFIGURATION
+// ============================================
+
+app.disable("x-powered-by");
+
+app.set("trust proxy", false);
+
+// ============================================
+// 2. ENVIRONMENT CONFIGURATION
+// ============================================
+
+const isProduction =
+  env.NODE_ENV === "production";
+
+const teamApiEnabled =
+  env.NODE_ENV === "development" ||
+  env.NODE_ENV === "test" ||
+  (
+    isProduction &&
+    process.env.ENABLE_TEAM_API === "true"
+  );
+
+// ============================================
+// 3. CORS CONFIGURATION
+// ============================================
+
+const allowedOrigins: string[] = [];
+
+if (!isProduction) {
+  allowedOrigins.push(
+    "http://localhost:5173"
+  );
+}
+
+if (isProduction) {
+  const frontendUrl =
+    process.env.FRONTEND_URL?.trim();
+
+  if (frontendUrl) {
+    const parsed = new URL(frontendUrl);
+
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.pathname !== "/" ||
+      parsed.search ||
+      parsed.hash ||
+      parsed.username ||
+      parsed.password
+    ) {
+      throw new Error(
+        "FRONTEND_URL must be a valid HTTPS origin"
+      );
+    }
+
+    allowedOrigins.push(parsed.origin);
+  }
+
+  if (
+    teamApiEnabled &&
+    allowedOrigins.length === 0
+  ) {
+    throw new Error(
+      "FRONTEND_URL is required when the production team API is enabled"
+    );
+  }
+}
 
 app.use(
   cors({
     origin: allowedOrigins,
+    exposedHeaders: ["Retry-After"],
   })
 );
 
-app.use(express.json());
+// ============================================
+// 4. REQUEST PROCESSING
+// ============================================
+
+app.use(
+  express.json({
+    limit: "16kb",
+  })
+);
+
+// ============================================
+// 5. ROOT ENDPOINT
+// ============================================
 
 app.get("/", (_req, res) => {
-  res.json({
-    application: "StockRoom API",
-    message: "Welcome to StockRoom",
+  res.status(200).json({
+    message: "Welcome to StockRoom API",
+    service: "stockroom-api",
     version: "0.1.0",
+    status: "ok",
   });
 });
 
+// ============================================
+// 6. PUBLIC HEALTH ENDPOINTS
+// ============================================
+
 app.use("/api/health", healthRoutes);
+
+// ============================================
+// 7. PROTECTED APPLICATION ENDPOINTS
+// ============================================
+
+if (teamApiEnabled) {
+  app.use("/api/auth", authRoutes);
+
+  app.use("/api", movementRoutes);
+}
+
+// ============================================
+// 8. APPLICATION EXPORT
+// ============================================
 
 export default app;
