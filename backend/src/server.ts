@@ -44,7 +44,9 @@ async function startServer(): Promise<void> {
 
     const server = app.listen(
       env.PORT,
-      "0.0.0.0",
+      env.NODE_ENV === "production"
+        ? "0.0.0.0"
+        : "127.0.0.1",
       () => {
         console.log("==============================");
         console.log("StockRoom API is running");

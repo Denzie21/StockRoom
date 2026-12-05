@@ -8,14 +8,44 @@ import {
   getStockOnHand,
 } from "../controllers/movement.controller";
 
+import {
+  getInventoryScopes,
+} from "../controllers/inventory.controller";
+
+import {
+  requireAuth,
+} from "../middleware/auth.middleware";
+
 const router = Router();
 
-router.post("/movements", createMovement);
+router.get(
+  "/inventory/scopes",
+  requireAuth,
+  getInventoryScopes
+);
 
-router.get("/movements", getMovements);
+router.post(
+  "/movements",
+  requireAuth,
+  createMovement
+);
 
-router.get("/movements/:id", getMovement);
+router.get(
+  "/movements",
+  requireAuth,
+  getMovements
+);
 
-router.get("/stock-on-hand", getStockOnHand);
+router.get(
+  "/movements/:id",
+  requireAuth,
+  getMovement
+);
+
+router.get(
+  "/stock-on-hand",
+  requireAuth,
+  getStockOnHand
+);
 
 export default router;

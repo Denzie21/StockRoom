@@ -1,10 +1,17 @@
 
-import type { Request, Response } from "express";
+import type {
+  Request,
+  Response,
+} from "express";
 
 import {
   movementService,
   MovementValidationError,
 } from "../services/movement.service";
+
+import {
+  getAuthContext,
+} from "../middleware/auth.middleware";
 
 function handleError(
   error: unknown,
@@ -18,7 +25,7 @@ function handleError(
     return;
   }
 
-  console.error("Movement API error:", error);
+  console.error("Movement API error");
 
   res.status(500).json({
     error: "Internal server error",
@@ -30,13 +37,23 @@ export async function createMovement(
   res: Response
 ): Promise<void> {
   try {
+    const { user } = getAuthContext(res);
+
     const movement =
-      await movementService.createMovement(req.body);
+      await movementService.createMovement({
+        itemId: req.body?.itemId,
+        siteId: req.body?.siteId,
+        quantity: req.body?.quantity,
+
+        // Never trust a client-supplied actor ID.
+        actorId: user.id,
+      });
 
     res.status(201).json({
       message: "Stock movement created successfully",
       movement,
     });
+
   } catch (error) {
     handleError(error, res);
   }
@@ -48,7 +65,9 @@ export async function getMovement(
 ): Promise<void> {
   try {
     const movement =
-      await movementService.getMovement(req.params.id);
+      await movementService.getMovement(
+        req.params.id
+      );
 
     if (!movement) {
       res.status(404).json({
@@ -59,6 +78,7 @@ export async function getMovement(
     }
 
     res.status(200).json({ movement });
+
   } catch (error) {
     handleError(error, res);
   }
@@ -76,6 +96,7 @@ export async function getMovements(
       );
 
     res.status(200).json({ movements });
+
   } catch (error) {
     handleError(error, res);
   }
@@ -93,6 +114,7 @@ export async function getStockOnHand(
       );
 
     res.status(200).json(stock);
+
   } catch (error) {
     handleError(error, res);
   }

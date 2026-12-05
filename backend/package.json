@@ -7,6 +7,9 @@
     "test": "tests"
   },
   "scripts": {
+    "auth:create-user": "tsx src/scripts/create-team-user.ts",
+    "typecheck:tests": "tsc --project tsconfig.test.json",
+    "test:password": "tsx --test tests/password.test.ts",
     "dev": "tsx watch src/server.ts",
     "build": "prisma generate --no-hints && tsc",
     "start": "node dist/server.js",

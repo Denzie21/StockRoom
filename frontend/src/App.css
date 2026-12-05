@@ -1,4 +1,3 @@
-
 .dashboard {
   min-height: 100vh;
   display: flex;
@@ -182,7 +181,7 @@
   border-top: 1px solid #334155;
 }
 
-.modules > h2 {
+.modules>h2 {
   font-size: 20px;
   margin-bottom: 20px;
 }
@@ -207,5 +206,592 @@
 
   .header {
     padding: 18px 20px;
+  }
+}
+
+
+/* StockRoom Inventory Management */
+
+.inventory-panel {
+  margin: 40px 0;
+  padding: 28px;
+  background: #111827;
+  border: 1px solid #334155;
+  border-radius: 16px;
+}
+
+.inventory-panel h2 {
+  font-size: 26px;
+  margin: 12px 0;
+}
+
+.inventory-description {
+  color: #94a3b8;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.inventory-search {
+  display: grid;
+  grid-template-columns: 2fr 1fr auto;
+  align-items: end;
+  gap: 16px;
+  margin: 28px 0;
+}
+
+.inventory-search>div {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.inventory-search label {
+  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.inventory-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 13px;
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid #475569;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+}
+
+.inventory-search input:focus {
+  outline: 2px solid #2dd4bf;
+  outline-offset: 2px;
+}
+
+.inventory-button {
+  padding: 14px 20px;
+  background: linear-gradient(135deg,
+      #0f766e,
+      #1d4ed8);
+  color: white;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.inventory-button:hover:not(:disabled) {
+  filter: brightness(1.15);
+}
+
+.inventory-button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.inventory-button:focus-visible {
+  outline: 2px solid #5eead4;
+  outline-offset: 3px;
+}
+
+.inventory-scope {
+  color: #94a3b8;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  margin-bottom: 20px;
+}
+
+.inventory-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+
+.inventory-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 12px;
+}
+
+.inventory-stat span {
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.inventory-stat strong {
+  color: #5eead4;
+  font-size: 30px;
+}
+
+.movement-heading {
+  margin: 32px 0 18px;
+}
+
+.movement-table-wrapper {
+  overflow-x: auto;
+  border: 1px solid #334155;
+  border-radius: 10px;
+}
+
+.movement-table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+  text-align: left;
+  font-size: 13px;
+}
+
+.movement-table th {
+  padding: 16px;
+  color: #94a3b8;
+  background: #0f172a;
+}
+
+.movement-table td {
+  padding: 16px;
+  border-top: 1px solid #334155;
+  color: #cbd5e1;
+}
+
+.movement-table tr:hover td {
+  background: #1e293b;
+}
+
+.movement-in,
+.movement-out {
+  display: inline-block;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.movement-in {
+  color: #86efac;
+  background: #14532d;
+}
+
+.movement-out {
+  color: #fca5a5;
+  background: #7f1d1d;
+}
+
+.movement-table .quantity-positive {
+  color: #34d399;
+  font-weight: 700;
+}
+
+.movement-table .quantity-negative {
+  color: #f87171;
+  font-weight: 700;
+}
+
+.inventory-empty {
+  padding: 28px;
+  text-align: center;
+  color: #94a3b8;
+  background: #0f172a;
+  border: 1px dashed #475569;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+@media (max-width: 900px) {
+  .inventory-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .inventory-search {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .inventory-panel {
+    padding: 18px;
+  }
+
+  .inventory-stats {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+/* Stock Movement Creation Form */
+
+.movement-create {
+  margin-top: 32px;
+  padding: 26px;
+  background: linear-gradient(135deg,
+      #102b30,
+      #172235);
+  border: 1px solid #28545c;
+  border-radius: 14px;
+}
+
+.movement-create h3 {
+  margin: 12px 0;
+  font-size: 21px;
+}
+
+.movement-create .inventory-scope {
+  margin-top: 16px;
+}
+
+.movement-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: end;
+  gap: 16px;
+  margin: 24px 0;
+}
+
+.movement-form>div {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.movement-form label {
+  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.movement-form input,
+.movement-form select {
+  width: 100%;
+  min-width: 0;
+  padding: 13px;
+  color: #f8fafc;
+  background: #0f172a;
+  border: 1px solid #475569;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  color-scheme: dark;
+}
+
+.movement-form input:focus,
+.movement-form select:focus {
+  outline: 2px solid #2dd4bf;
+  outline-offset: 2px;
+}
+
+.movement-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 9px;
+}
+
+.movement-preview span {
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.movement-preview strong {
+  color: #5eead4;
+  font-size: 22px;
+}
+
+.movement-warning {
+  width: 100%;
+  color: #fbbf24;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.movement-audit-note {
+  margin-top: 18px;
+  color: #99f6e4;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.movement-success {
+  margin: 20px 0;
+  padding: 16px;
+  background: #052e16;
+  border: 1px solid #166534;
+  color: #86efac;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+@media (max-width: 900px) {
+  .movement-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .movement-create {
+    padding: 18px;
+  }
+}
+
+
+/* StockRoom Inventory Directory */
+
+.inventory-directory {
+  margin: 28px 0;
+  padding: 24px;
+  background: #172235;
+  border: 1px solid #334155;
+  border-radius: 14px;
+}
+
+.inventory-directory h3 {
+  margin: 12px 0;
+  font-size: 22px;
+}
+
+.directory-search {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 12px;
+  margin: 24px 0;
+}
+
+.directory-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 13px;
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid #475569;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+}
+
+.directory-search input:focus {
+  outline: 2px solid #2dd4bf;
+  outline-offset: 2px;
+}
+
+.directory-secondary,
+.directory-manage {
+  padding: 10px 16px;
+  border: 1px solid #475569;
+  border-radius: 8px;
+  background: #1e293b;
+  color: #cbd5e1;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.directory-manage {
+  color: #99f6e4;
+  background: #134e4a;
+  border-color: #0f766e;
+  font-weight: 600;
+}
+
+.directory-secondary:hover:not(:disabled),
+.directory-manage:hover:not(:disabled) {
+  border-color: #5eead4;
+}
+
+.directory-secondary:disabled,
+.directory-manage:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.directory-secondary:focus-visible,
+.directory-manage:focus-visible {
+  outline: 2px solid #5eead4;
+  outline-offset: 3px;
+}
+
+.directory-summary {
+  margin: 16px 0;
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.directory-pagination {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 14px;
+  margin-top: 20px;
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+@media (max-width: 900px) {
+  .directory-search {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .inventory-directory {
+    padding: 16px;
+  }
+
+  .directory-pagination {
+    justify-content: center;
+  }
+}
+
+/* StockRoom Inventory Analytics */
+
+.analytics-panel {
+  margin: 32px 0;
+  padding: 26px;
+  background: linear-gradient(135deg,
+      #111827,
+      #102b30);
+  border: 1px solid #28545c;
+  border-radius: 14px;
+}
+
+.analytics-panel h3 {
+  margin: 12px 0;
+  font-size: 23px;
+}
+
+.analytics-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 24px 0;
+}
+
+.analytics-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 20px;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 12px;
+}
+
+.analytics-stat span {
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.analytics-stat strong {
+  color: #5eead4;
+  font-size: 26px;
+  overflow-wrap: anywhere;
+}
+
+.analytics-card {
+  padding: 22px;
+  margin-top: 18px;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 12px;
+}
+
+.analytics-card h4 {
+  margin: 0 0 18px;
+  color: #e2e8f0;
+  font-size: 16px;
+}
+
+.analytics-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.analytics-in {
+  color: #34d399;
+}
+
+.analytics-out {
+  color: #f87171;
+}
+
+.analytics-distribution {
+  display: flex;
+  height: 16px;
+  margin: 16px 0;
+  overflow: hidden;
+  background: #334155;
+  border-radius: 20px;
+}
+
+.distribution-in {
+  background: #10b981;
+  transition: width 0.35s ease;
+}
+
+.distribution-out {
+  background: #ef4444;
+  transition: width 0.35s ease;
+}
+
+.analytics-chart {
+  width: 100%;
+  overflow-x: auto;
+  margin: 18px 0;
+}
+
+.analytics-chart svg {
+  display: block;
+  width: 100%;
+  min-width: 360px;
+  height: auto;
+}
+
+.analytics-note {
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.analytics-note strong {
+  color: #5eead4;
+}
+
+@media (max-width: 900px) {
+  .analytics-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+
+  .analytics-panel,
+  .analytics-card {
+    padding: 16px;
+  }
+
+  .analytics-stats {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .distribution-in,
+  .distribution-out {
+    transition: none;
   }
 }

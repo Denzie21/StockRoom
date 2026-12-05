@@ -1,8 +1,12 @@
-
+import type { ReactNode } from "react";
 import StatusCard from "../components/StatusCard";
 import { useSystemHealth } from "../hooks/useSystemHealth";
 
-export default function DashboardPage() {
+export default function DashboardPage({
+  inventory,
+}: {
+  inventory?: ReactNode;
+}) {
   const health = useSystemHealth();
 
   const allConnected =
@@ -40,9 +44,8 @@ export default function DashboardPage() {
         </section>
 
         <section
-          className={`system-banner ${
-            allConnected ? "healthy" : "warning"
-          }`}
+          className={`system-banner ${allConnected ? "healthy" : "warning"
+            }`}
           aria-live="polite"
         >
           <h3>
@@ -83,16 +86,16 @@ export default function DashboardPage() {
           Last checked:{" "}
           {health.lastChecked
             ? new Date(
-                health.lastChecked
-              ).toLocaleString()
+              health.lastChecked
+            ).toLocaleString()
             : "Waiting for response"}
         </p>
-
+        {inventory}
         <section className="modules">
           <h2>Upcoming modules</h2>
 
           <div className="status-grid">
-            {["Products", "Inventory", "Analytics"].map(
+            {["Products", "Analytics"].map(
               (module) => (
                 <article
                   className="status-card"
