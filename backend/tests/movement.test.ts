@@ -660,3 +660,172 @@ test("rate limits repeated login attempts", async () => {
 
   await other.text();
 });
+
+// TEST 15
+test("protects inventory discovery", async () => {
+  const response = await fetch(
+    `${baseUrl}/inventory/scopes`
+  );
+
+  assert.equal(response.status, 401);
+  await response.text();
+});
+
+// TEST 16
+test("discovers inventory and calculates balances", async () => {
+  const { itemId, siteId } = createScope();
+
+  await appendMovement(itemId, siteId, 100);
+  await appendMovement(itemId, siteId, -25);
+  await appendMovement(itemId, siteId, 50);
+
+  const query = new URLSearchParams({
+    q: itemId.toLowerCase(),
+  });
+
+  const response = await fetch(
+    `${baseUrl}/inventory/scopes?${query}`,
+    { headers: authHeaders() }
+  );
+
+  assert.equal(response.status, 200);
+
+  const body = await response.json();
+
+  assert.equal(body.items.length, 1);
+  assert.equal(body.items[0].itemId, itemId);
+  assert.equal(body.items[0].siteId, siteId);
+  assert.equal(body.items[0].quantity, 125);
+  assert.equal(body.items[0].movementCount, 3);
+});
+
+// TEST 17
+test("validates and paginates inventory discovery", async () => {
+  const prefix = `PAGE-${randomUUID()}`;
+
+  await prisma.stockMovement.createMany({
+    data: Array.from({ length: 26 }, (_, index) => ({
+      itemId: `${prefix}-${String(index).padStart(2, "0")}`,
+      siteId: "SITE-TEST",
+      quantity: 10,
+      actorId: userId,
+    })),
+  });
+
+  for (const page of [1, 2]) {
+    const response = await fetch(
+      `${baseUrl}/inventory/scopes?q=${prefix}&page=${page}`,
+      { headers: authHeaders() }
+    );
+
+    assert.equal(response.status, 200);
+
+    const body = await response.json();
+
+    assert.equal(body.page, page);
+    assert.equal(body.items.length, page === 1 ? 25 : 1);
+    assert.equal(body.hasMore, page === 1);
+  }
+
+  for (const page of ["0", "-1", "401", "abc"]) {
+    const response = await fetch(
+      `${baseUrl}/inventory/scopes?page=${page}`,
+      { headers: authHeaders() }
+    );
+
+    assert.equal(response.status, 400);
+    await response.text();
+  }
+});
+
+// TEST 18
+test("enforces CORS and request size restrictions", async () => {
+  const allowed = await fetch(
+    `${baseUrl}/auth/me`,
+    {
+      headers: {
+        Origin: "http://localhost:5173",
+      },
+    }
+  );
+
+  assert.equal(allowed.status, 401);
+
+  assert.equal(
+    allowed.headers.get("access-control-allow-origin"),
+    "http://localhost:5173"
+  );
+
+  assert.equal(
+    allowed.headers.get("x-powered-by"),
+    null
+  );
+
+  assert.match(
+    allowed.headers.get("access-control-expose-headers") ?? "",
+    /retry-after/i
+  );
+
+  await allowed.text();
+
+  const denied = await fetch(
+    `${baseUrl}/auth/me`,
+    {
+      headers: {
+        Origin: "https://untrusted.example",
+      },
+    }
+  );
+
+  assert.equal(
+    denied.headers.get("access-control-allow-origin"),
+    null
+  );
+
+  await denied.text();
+
+  const oversized = await fetch(
+    `${baseUrl}/auth/login`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        email: "a".repeat(20000),
+      }),
+    }
+  );
+
+  assert.equal(oversized.status, 413);
+  await oversized.text();
+});
+
+// TEST 19
+// Keep this test last because it disconnects
+// the Redis client used by this test process.
+test("rejects login when Redis is unavailable", async () => {
+  if (redisClient.isOpen) {
+    redisClient.destroy();
+  }
+
+  const response = await fetch(
+    `${baseUrl}/auth/login`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        email: TEST_EMAIL,
+        password: TEST_PASSWORD,
+      }),
+    }
+  );
+
+  assert.equal(response.status, 503);
+
+  const body = await response.json();
+
+  assert.equal(body.token, undefined);
+});
