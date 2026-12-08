@@ -11,6 +11,8 @@ datasource db {
 model StockMovement {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
 
+  sourceMovementRef String? @unique @map("source_movement_ref")
+
   itemId   String @map("item_id")
   siteId   String @map("site_id")
   quantity Int
