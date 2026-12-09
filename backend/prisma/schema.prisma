@@ -62,7 +62,8 @@ model StockMovement {
 // ============================================
 
 model TeamUser {
-  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  transferShortfallClosures TransferShortfallClosure[]
+  id                        String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
 
   companyId String? @map("company_id") @db.Uuid
 
@@ -281,18 +282,19 @@ model ReceiptLine {
 }
 
 model Transfer {
-  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  companyId         String           @map("company_id") @db.Uuid
-  sourceSiteId      String           @map("source_site_id") @db.Uuid
-  destinationSiteId String           @map("destination_site_id") @db.Uuid
-  sourceCode        String           @map("source_code")
-  destinationCode   String           @map("destination_code")
-  dispatchedById    String           @map("dispatched_by_id") @db.Uuid
-  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  company           Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  sourceSite        Site             @relation("TransferSource", fields: [sourceSiteId], references: [id], onDelete: Restrict)
-  destinationSite   Site             @relation("TransferDestination", fields: [destinationSiteId], references: [id], onDelete: Restrict)
-  dispatchedBy      TeamUser         @relation(fields: [dispatchedById], references: [id], onDelete: Restrict)
+  shortfallClosure  TransferShortfallClosure?
+  id                String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String                    @map("company_id") @db.Uuid
+  sourceSiteId      String                    @map("source_site_id") @db.Uuid
+  destinationSiteId String                    @map("destination_site_id") @db.Uuid
+  sourceCode        String                    @map("source_code")
+  destinationCode   String                    @map("destination_code")
+  dispatchedById    String                    @map("dispatched_by_id") @db.Uuid
+  createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  company           Company                   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  sourceSite        Site                      @relation("TransferSource", fields: [sourceSiteId], references: [id], onDelete: Restrict)
+  destinationSite   Site                      @relation("TransferDestination", fields: [destinationSiteId], references: [id], onDelete: Restrict)
+  dispatchedBy      TeamUser                  @relation(fields: [dispatchedById], references: [id], onDelete: Restrict)
   lines             TransferLine[]
   receipt           TransferReceipt?
 
@@ -339,17 +341,32 @@ model TransferReceipt {
 }
 
 model TransferReceiptLine {
-  id                   String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  transferReceiptId    String          @map("transfer_receipt_id") @db.Uuid
-  transferLineId       String          @unique @map("transfer_line_id") @db.Uuid
-  movementId           String          @unique @map("movement_id") @db.Uuid
-  unitCode             String          @map("unit_code")
-  enteredQuantity      String          @map("entered_quantity")
-  receivedBaseQuantity Decimal         @map("received_base_quantity") @db.Decimal(18, 3)
-  receipt              TransferReceipt @relation(fields: [transferReceiptId], references: [id], onDelete: Restrict)
-  transferLine         TransferLine    @relation(fields: [transferLineId], references: [id], onDelete: Restrict)
-  movement             StockMovement   @relation(fields: [movementId], references: [id], onDelete: Restrict)
+  shortfallBaseQuantity Decimal         @default(0) @map("shortfall_base_quantity") @db.Decimal(18, 3)
+  shortfallReason       String?         @map("shortfall_reason")
+  id                    String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  transferReceiptId     String          @map("transfer_receipt_id") @db.Uuid
+  transferLineId        String          @unique @map("transfer_line_id") @db.Uuid
+  movementId            String          @unique @map("movement_id") @db.Uuid
+  unitCode              String          @map("unit_code")
+  enteredQuantity       String          @map("entered_quantity")
+  receivedBaseQuantity  Decimal         @map("received_base_quantity") @db.Decimal(18, 3)
+  receipt               TransferReceipt @relation(fields: [transferReceiptId], references: [id], onDelete: Restrict)
+  transferLine          TransferLine    @relation(fields: [transferLineId], references: [id], onDelete: Restrict)
+  movement              StockMovement   @relation(fields: [movementId], references: [id], onDelete: Restrict)
 
   @@index([transferReceiptId])
   @@map("transfer_receipt_lines")
+}
+
+model TransferShortfallClosure {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  transferId String   @unique @map("transfer_id") @db.Uuid
+  closedById String   @map("closed_by_id") @db.Uuid
+  reason     String
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  transfer   Transfer @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  closedBy   TeamUser @relation(fields: [closedById], references: [id], onDelete: Restrict)
+
+  @@index([closedById])
+  @@map("transfer_shortfall_closures")
 }

@@ -33,7 +33,7 @@ function parseLines(value: unknown, key: "productId" | "transferLineId") {
     seen.add(id);
     const quantity = line.quantity;
     if (typeof quantity !== "string" || !/^\d{1,18}(?:\.\d{1,12})?$/.test(quantity)) throw new TransferError(400, "Quantity must be a positive decimal string");
-    return { id, quantity, unitCode: identifier(line.unitCode, "unit code") };
+    return { id, quantity, unitCode: identifier(line.unitCode, "unit code"), shortfallReason: line.shortfallReason };
   });
 }
 function stockKey(companyId: string, itemId: string, siteId: string) {
@@ -67,9 +67,14 @@ async function appendChecked(tx: Prisma.TransactionClient, companyId: string, it
 }
 const options = { isolationLevel: "ReadCommitted" as const, maxWait: 10000, timeout: 25000 };
 async function loadTransfer(tx: Prisma.TransactionClient, id: string) {
-  const result = await tx.transfer.findUniqueOrThrow({ where: { id }, include: { receipt: true, lines: { orderBy: { productId: "asc" } } } });
-  return { ...result, status: result.receipt ? "RECEIVED" : "DISPATCHED", lines: result.lines.map(line => ({ ...line,
+  const result = await tx.transfer.findUniqueOrThrow({ where: { id }, include: { receipt: true, shortfallClosure: true, lines: { orderBy: { productId: "asc" }, include: { receiptLine: true } } } });
+  const hasShortfall = result.lines.some(line => line.receiptLine?.shortfallBaseQuantity.gt(0));
+  const status = !result.receipt ? "DISPATCHED" : hasShortfall ? (result.shortfallClosure ? "SHORTFALL_CLOSED" : "SHORTFALL_OPEN") : "RECEIVED";
+  return { ...result, status, lines: result.lines.map(({ receiptLine, ...line }) => ({ ...line,
     numerator: line.numerator.toString(), denominator: line.denominator.toString(), dispatchedBaseQuantity: line.dispatchedBaseQuantity.toFixed(3),
+    receivedBaseQuantity: receiptLine?.receivedBaseQuantity.toFixed(3) ?? null,
+    shortfallBaseQuantity: receiptLine?.shortfallBaseQuantity.toFixed(3) ?? null,
+    shortfallReason: receiptLine?.shortfallReason ?? null,
   })) };
 }
 function sendError(error: unknown, res: import("express").Response) {
@@ -140,16 +145,63 @@ router.post("/:id/receive", requireAuth, async (req, res): Promise<void> => {
         if (!ratio) throw new TransferError(400, "Receive using the dispatched unit or base unit");
         const delta = toBaseMilli(line.quantity, ratio);
         if (delta <= 0n) throw new TransferError(400, "Quantity must be positive");
-        if (delta !== toBaseMilli(original.dispatchedBaseQuantity.toFixed(3), BASE_RATIO)) throw new TransferError(409, "Received quantity must match dispatch; shortfall workflow pending");
-        return { line, original, delta, key: stockKey(user.companyId, original.itemCode, destination.code) };
+        const dispatched = toBaseMilli(original.dispatchedBaseQuantity.toFixed(3), BASE_RATIO);
+        if (delta > dispatched) throw new TransferError(409, "Received quantity exceeds dispatch");
+        const shortage = dispatched - delta;
+        let shortfallReason: string | null = null;
+        if (shortage > 0n) {
+          if (typeof line.shortfallReason !== "string" || !line.shortfallReason.trim()) throw new TransferError(409, "Shortfall requires a documented reason");
+          if (line.shortfallReason.trim().length > 500 || line.shortfallReason.includes("\u0000")) throw new TransferError(400, "Invalid shortfall reason");
+          shortfallReason = line.shortfallReason.trim();
+        } else if (line.shortfallReason !== undefined) {
+          throw new TransferError(400, "Shortfall reason requires an actual shortage");
+        }
+        return { line, original, delta, shortage, shortfallReason, key: stockKey(user.companyId, original.itemCode, destination.code) };
       });
       for (const key of [...new Set(prepared.map(l => l.key))].sort()) await lock(tx, key);
       const receipt = await tx.transferReceipt.create({ data: { transferId: id, receivedById: user.id } });
-      for (const { line, original, delta } of prepared) {
+      for (const { line, original, delta, shortage, shortfallReason } of prepared) {
         const movement = await appendChecked(tx, user.companyId, original.itemCode, destination.code, user.id, delta);
         await tx.transferReceiptLine.create({ data: { transferReceiptId: receipt.id, transferLineId: original.id, movementId: movement.id,
-          unitCode: line.unitCode, enteredQuantity: line.quantity, receivedBaseQuantity: formatBaseMilli(delta) } });
+          unitCode: line.unitCode, enteredQuantity: line.quantity, receivedBaseQuantity: formatBaseMilli(delta),
+          shortfallBaseQuantity: formatBaseMilli(shortage), shortfallReason } });
       }
+      return loadTransfer(tx, id);
+    }, options);
+    res.status(200).json({ transfer });
+  } catch (error) { sendError(error, res); }
+});
+router.get("/:id", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const { user } = getAuthContext(res);
+    const id = uuid(req.params.id);
+    const transfer = await prisma.$transaction(async tx => {
+      const header = await tx.transfer.findFirst({ where: { id, companyId: user.companyId }, select: { id: true } });
+      if (!header) throw new TransferError(404, "Transfer not found");
+      return loadTransfer(tx, header.id);
+    }, { isolationLevel: "RepeatableRead", maxWait: 10000, timeout: 15000 });
+    res.status(200).json({ transfer });
+  } catch (error) { sendError(error, res); }
+});
+
+router.post("/:id/close-shortfall", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const { user } = getAuthContext(res);
+    const id = uuid(req.params.id);
+    const rawReason = object(req.body).reason;
+    if (typeof rawReason !== "string" || !rawReason.trim() || rawReason.trim().length > 500 || rawReason.includes("\u0000")) throw new TransferError(400, "A valid closure reason is required");
+    const reason = rawReason.trim();
+    const transfer = await prisma.$transaction(async tx => {
+      await lock(tx, JSON.stringify(["stockroom:transfer:v1", user.companyId, id]));
+      const header = await tx.transfer.findFirst({ where: { id, companyId: user.companyId }, include: { receipt: { include: { lines: true } }, shortfallClosure: true } });
+      if (!header) throw new TransferError(404, "Transfer not found");
+      const destination = await tx.site.findFirst({ where: { id: header.destinationSiteId, companyId: user.companyId, code: header.destinationCode, isActive: true }, select: { id: true } });
+      if (!destination) throw new TransferError(409, "Destination site requires reconciliation");
+      const admin = await tx.teamUser.findFirst({ where: { id: user.id, companyId: user.companyId, isActive: true, role: "ADMINISTRATOR", siteAccess: { some: { siteId: destination.id } } }, select: { id: true } });
+      if (!admin) throw new TransferError(403, "Shortfall closure requires an assigned administrator");
+      if (header.shortfallClosure || !header.receipt?.lines.some(line => line.shortfallBaseQuantity.gt(0))) throw new TransferError(409, "No open shortfall to close");
+      // Confirmed loss only: never append or alter a stock movement on closure.
+      await tx.transferShortfallClosure.create({ data: { transferId: id, closedById: admin.id, reason } });
       return loadTransfer(tx, id);
     }, options);
     res.status(200).json({ transfer });

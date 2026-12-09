@@ -79,6 +79,23 @@ router.get("/", requireAuth, async (req, res): Promise<void> => {
         quantity: pieceDisplay ? "0.000" : formatInUnit(transit, ratio),
         ...(product.tracksPieces ? { pieceCount: "0" } : {}),
       };
+      // A received shipment is no longer in transit. Losses are separate audit quantities.
+      const openLoss = await tx.transferReceiptLine.aggregate({
+        where: { transferLine: { productId: product.id, transfer: { companyId: user.companyId, shortfallClosure: { is: null } } } },
+        _sum: { shortfallBaseQuantity: true },
+      });
+      const closedLoss = await tx.transferReceiptLine.aggregate({
+        where: { transferLine: { productId: product.id, transfer: { companyId: user.companyId, shortfallClosure: { isNot: null } } } },
+        _sum: { shortfallBaseQuantity: true },
+      });
+      const openMilli = toBaseMilli(openLoss._sum.shortfallBaseQuantity?.toFixed(3) ?? "0", BASE_RATIO);
+      const closedMilli = toBaseMilli(closedLoss._sum.shortfallBaseQuantity?.toFixed(3) ?? "0", BASE_RATIO);
+      if (product.tracksPieces && (openMilli !== 0n || closedMilli !== 0n)) {
+        return { status: 409 as const, body: { error: "Shortfall history requires dual-tracking reconciliation" } };
+      }
+      const lossDisplay = (value: bigint) => ({ baseQuantity: formatBaseMilli(value), quantity: pieceDisplay ? "0.000" : formatInUnit(value, ratio), ...(product.tracksPieces ? { pieceCount: "0" } : {}) });
+      const unresolvedShortfall = lossDisplay(openMilli);
+      const closedShortfall = lossDisplay(closedMilli);
       let total = 0n;
       let totalPieces = 0n;
       const rows = sites.map(site => {
@@ -98,6 +115,8 @@ router.get("/", requireAuth, async (req, res): Promise<void> => {
           sites: rows, totalBaseQuantity: formatBaseMilli(total), totalQuantity: pieceDisplay ? `${totalPieces}.000` : formatInUnit(total, ratio),
           ...(product.tracksPieces ? { totalPieceCount: totalPieces.toString() } : {}),
           inTransit,
+          unresolvedShortfall,
+          closedShortfall,
         },
       };
     }, { isolationLevel: "RepeatableRead", maxWait: 10000, timeout: 10000 });
