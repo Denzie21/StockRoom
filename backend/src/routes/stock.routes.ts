@@ -68,34 +68,30 @@ router.get("/", requireAuth, async (req, res): Promise<void> => {
       }
       const transitResult = await tx.transferLine.aggregate({
         where: { productId: product.id, transfer: { companyId: user.companyId, receipt: { is: null } } },
-        _sum: { dispatchedBaseQuantity: true },
+        _sum: { dispatchedBaseQuantity: true, dispatchedPieceCount: true },
+        _count: { _all: true, dispatchedPieceCount: true },
       });
-      const transit = toBaseMilli(transitResult._sum.dispatchedBaseQuantity?.toFixed(3) ?? "0", BASE_RATIO);
-      if (product.tracksPieces && transit !== 0n) {
-        return { status: 409 as const, body: { error: "In-transit stock requires dual-tracking reconciliation" } };
-      }
-      const inTransit = {
-        baseQuantity: formatBaseMilli(transit),
-        quantity: pieceDisplay ? "0.000" : formatInUnit(transit, ratio),
-        ...(product.tracksPieces ? { pieceCount: "0" } : {}),
-      };
-      // A received shipment is no longer in transit. Losses are separate audit quantities.
       const openLoss = await tx.transferReceiptLine.aggregate({
         where: { transferLine: { productId: product.id, transfer: { companyId: user.companyId, shortfallClosure: { is: null } } } },
-        _sum: { shortfallBaseQuantity: true },
+        _sum: { shortfallBaseQuantity: true, shortfallPieceCount: true },
+        _count: { _all: true, shortfallPieceCount: true },
       });
       const closedLoss = await tx.transferReceiptLine.aggregate({
         where: { transferLine: { productId: product.id, transfer: { companyId: user.companyId, shortfallClosure: { isNot: null } } } },
-        _sum: { shortfallBaseQuantity: true },
+        _sum: { shortfallBaseQuantity: true, shortfallPieceCount: true },
+        _count: { _all: true, shortfallPieceCount: true },
       });
-      const openMilli = toBaseMilli(openLoss._sum.shortfallBaseQuantity?.toFixed(3) ?? "0", BASE_RATIO);
-      const closedMilli = toBaseMilli(closedLoss._sum.shortfallBaseQuantity?.toFixed(3) ?? "0", BASE_RATIO);
-      if (product.tracksPieces && (openMilli !== 0n || closedMilli !== 0n)) {
-        return { status: 409 as const, body: { error: "Shortfall history requires dual-tracking reconciliation" } };
+      const counts = [[transitResult._count._all, transitResult._count.dispatchedPieceCount], [openLoss._count._all, openLoss._count.shortfallPieceCount], [closedLoss._count._all, closedLoss._count.shortfallPieceCount]];
+      if (counts.some(([all, tracked]) => product.tracksPieces ? all !== tracked : tracked !== 0)) {
+        return { status: 409 as const, body: { error: "Transfer history requires piece tracking reconciliation" } };
       }
-      const lossDisplay = (value: bigint) => ({ baseQuantity: formatBaseMilli(value), quantity: pieceDisplay ? "0.000" : formatInUnit(value, ratio), ...(product.tracksPieces ? { pieceCount: "0" } : {}) });
-      const unresolvedShortfall = lossDisplay(openMilli);
-      const closedShortfall = lossDisplay(closedMilli);
+      const bucket = (base: bigint, pieces: bigint) => ({
+        baseQuantity: formatBaseMilli(base), quantity: pieceDisplay ? `${pieces}.000` : formatInUnit(base, ratio),
+        ...(product.tracksPieces ? { pieceCount: pieces.toString() } : {}),
+      });
+      const inTransit = bucket(toBaseMilli(transitResult._sum.dispatchedBaseQuantity?.toFixed(3) ?? "0", BASE_RATIO), transitResult._sum.dispatchedPieceCount ?? 0n);
+      const unresolvedShortfall = bucket(toBaseMilli(openLoss._sum.shortfallBaseQuantity?.toFixed(3) ?? "0", BASE_RATIO), openLoss._sum.shortfallPieceCount ?? 0n);
+      const closedShortfall = bucket(toBaseMilli(closedLoss._sum.shortfallBaseQuantity?.toFixed(3) ?? "0", BASE_RATIO), closedLoss._sum.shortfallPieceCount ?? 0n);
       let total = 0n;
       let totalPieces = 0n;
       const rows = sites.map(site => {

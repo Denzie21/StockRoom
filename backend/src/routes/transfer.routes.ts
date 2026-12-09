@@ -33,8 +33,19 @@ function parseLines(value: unknown, key: "productId" | "transferLineId") {
     seen.add(id);
     const quantity = line.quantity;
     if (typeof quantity !== "string" || !/^\d{1,18}(?:\.\d{1,12})?$/.test(quantity)) throw new TransferError(400, "Quantity must be a positive decimal string");
-    return { id, quantity, unitCode: identifier(line.unitCode, "unit code"), shortfallReason: line.shortfallReason };
+    return { id, quantity, unitCode: identifier(line.unitCode, "unit code"), shortfallReason: line.shortfallReason, pieceCount: line.pieceCount, supervisorNote: line.supervisorNote };
   });
+}
+const MAX_PIECES = 9223372036854775807n;
+function parsePieces(value: unknown, tracked: boolean): bigint | null {
+  if (!tracked) {
+    if (value !== undefined) throw new TransferError(400, "Piece count requires a dual-tracked product");
+    return null;
+  }
+  if (typeof value !== "string" || !/^[0-9]{1,19}$/.test(value)) throw new TransferError(400, "Piece count must be a positive whole-number string");
+  const pieces = BigInt(value);
+  if (pieces <= 0n || pieces > MAX_PIECES) throw new TransferError(400, "Piece count outside supported range");
+  return pieces;
 }
 function stockKey(companyId: string, itemId: string, siteId: string) {
   return JSON.stringify(["stockroom:stock:v1", companyId, itemId, siteId]);
@@ -51,27 +62,37 @@ async function authorize(tx: Prisma.TransactionClient, companyId: string, actorI
   }, select: { id: true } });
   if (!actor) throw new TransferError(403, "Transfer access denied");
 }
-async function appendChecked(tx: Prisma.TransactionClient, companyId: string, itemId: string, siteId: string, actorId: string, delta: bigint) {
+async function appendChecked(tx: Prisma.TransactionClient, companyId: string, itemId: string, siteId: string, actorId: string, delta: bigint, pieceDelta: bigint | null) {
   // Caller holds the same stock lock used by manual movements and receiving.
-  const stock = await tx.stockMovement.aggregate({ where: { companyId, itemId, siteId }, _sum: { quantity: true }, _count: { pieceDelta: true } });
-  if (stock._count.pieceDelta !== 0) throw new TransferError(409, "Dual-tracked history requires reconciliation");
+  const stock = await tx.stockMovement.aggregate({ where: { companyId, itemId, siteId }, _sum: { quantity: true, pieceDelta: true }, _count: { _all: true, pieceDelta: true } });
+  if (pieceDelta === null ? stock._count.pieceDelta !== 0 : stock._count._all !== stock._count.pieceDelta) throw new TransferError(409, "Piece history requires reconciliation");
   const available = toBaseMilli(stock._sum.quantity?.toFixed(3) ?? "0", BASE_RATIO);
   if (available < 0n || available + delta < 0n) throw new TransferError(409, "Insufficient stock or existing negative balance");
+  if (pieceDelta !== null) {
+    const pieces = stock._sum.pieceDelta ?? 0n;
+    const next = pieces + pieceDelta;
+    if (pieces < 0n || (available === 0n) !== (pieces === 0n) || next < 0n || next > MAX_PIECES || ((available + delta === 0n) !== (next === 0n))) throw new TransferError(409, "Insufficient pieces or inconsistent weight and pieces");
+  }
   const quantity = formatBaseMilli(delta);
   try { legacyQuantity(quantity); legacyQuantity(formatBaseMilli(available + delta)); }
   catch (error) {
     if (error instanceof UnitConversionError || error instanceof RangeError) throw new TransferError(409, "Stock exceeds ledger compatibility range");
     throw error;
   }
-  return tx.stockMovement.create({ data: { companyId, itemId, siteId, actorId, quantity, pieceDelta: null } });
+  return tx.stockMovement.create({ data: { companyId, itemId, siteId, actorId, quantity, pieceDelta } });
 }
 const options = { isolationLevel: "ReadCommitted" as const, maxWait: 10000, timeout: 25000 };
 async function loadTransfer(tx: Prisma.TransactionClient, id: string) {
   const result = await tx.transfer.findUniqueOrThrow({ where: { id }, include: { receipt: true, shortfallClosure: true, lines: { orderBy: { productId: "asc" }, include: { receiptLine: true } } } });
-  const hasShortfall = result.lines.some(line => line.receiptLine?.shortfallBaseQuantity.gt(0));
+  const hasShortfall = result.lines.some(line => line.receiptLine?.shortfallBaseQuantity.gt(0) || (line.receiptLine?.shortfallPieceCount ?? 0n) > 0n);
   const status = !result.receipt ? "DISPATCHED" : hasShortfall ? (result.shortfallClosure ? "SHORTFALL_CLOSED" : "SHORTFALL_OPEN") : "RECEIVED";
   return { ...result, status, lines: result.lines.map(({ receiptLine, ...line }) => ({ ...line,
     numerator: line.numerator.toString(), denominator: line.denominator.toString(), dispatchedBaseQuantity: line.dispatchedBaseQuantity.toFixed(3),
+    dispatchedPieceCount: line.dispatchedPieceCount?.toString() ?? null,
+    receivedPieceCount: receiptLine?.receivedPieceCount?.toString() ?? null,
+    shortfallPieceCount: receiptLine?.shortfallPieceCount?.toString() ?? null,
+    weightVarianceFlag: receiptLine?.weightVarianceFlag ?? null,
+    supervisorNote: receiptLine?.supervisorNote ?? null,
     receivedBaseQuantity: receiptLine?.receivedBaseQuantity.toFixed(3) ?? null,
     shortfallBaseQuantity: receiptLine?.shortfallBaseQuantity.toFixed(3) ?? null,
     shortfallReason: receiptLine?.shortfallReason ?? null,
@@ -102,19 +123,21 @@ router.post("/", requireAuth, async (req, res): Promise<void> => {
       const prepared = lines.map(line => {
         const product = products.find(p => p.id === line.id);
         if (!product) throw new TransferError(404, "Product not found");
-        if (product.tracksPieces) throw new TransferError(409, "Steel transfers require the dual-tracked transfer workflow");
+        if (product.tracksPieces && (product.baseUnit !== "KG" || line.unitCode === "PCS")) throw new TransferError(400, "Steel transfers require a permitted weight unit");
+        const pieces = parsePieces(line.pieceCount, product.tracksPieces);
+        if (line.shortfallReason !== undefined || line.supervisorNote !== undefined) throw new TransferError(400, "Receipt fields are not permitted on dispatch");
         const ratio = line.unitCode === product.baseUnit ? BASE_RATIO : product.units.find(u => u.unitCode === line.unitCode);
         if (!ratio) throw new TransferError(400, "Unit is not permitted for this product");
         const delta = toBaseMilli(line.quantity, ratio);
         if (delta <= 0n) throw new TransferError(400, "Quantity must be positive");
-        return { line, product, ratio, delta, key: stockKey(user.companyId, product.code, source.code) };
+        return { line, product, ratio, delta, pieces, key: stockKey(user.companyId, product.code, source.code) };
       });
       for (const key of [...new Set(prepared.map(l => l.key))].sort()) await lock(tx, key);
       const header = await tx.transfer.create({ data: { companyId: user.companyId, sourceSiteId: source.id, destinationSiteId: destination.id, sourceCode, destinationCode, dispatchedById: user.id } });
-      for (const { line, product, ratio, delta } of prepared) {
-        const movement = await appendChecked(tx, user.companyId, product.code, source.code, user.id, -delta);
+      for (const { line, product, ratio, delta, pieces } of prepared) {
+        const movement = await appendChecked(tx, user.companyId, product.code, source.code, user.id, -delta, pieces === null ? null : -pieces);
         await tx.transferLine.create({ data: { transferId: header.id, productId: product.id, itemCode: product.code, dispatchMovementId: movement.id,
-          unitCode: line.unitCode, enteredQuantity: line.quantity, baseUnit: product.baseUnit, numerator: ratio.numerator, denominator: ratio.denominator, dispatchedBaseQuantity: formatBaseMilli(delta) } });
+          unitCode: line.unitCode, enteredQuantity: line.quantity, baseUnit: product.baseUnit, numerator: ratio.numerator, denominator: ratio.denominator, dispatchedBaseQuantity: formatBaseMilli(delta), dispatchedPieceCount: pieces } });
       }
       return loadTransfer(tx, header.id);
     }, options);
@@ -140,7 +163,7 @@ router.post("/:id/receive", requireAuth, async (req, res): Promise<void> => {
         const original = header.lines.find(l => l.id === line.id);
         if (!original || original.product.companyId !== user.companyId) throw new TransferError(404, "Transfer line not found");
         // Permit receipt of in-flight discontinued products, but never silently reinterpret their units or codes.
-        if (original.product.tracksPieces || original.product.baseUnit !== original.baseUnit || original.product.code !== original.itemCode) throw new TransferError(409, "Product configuration changed; reconciliation required");
+        if ((original.dispatchedPieceCount !== null) !== original.product.tracksPieces || original.product.baseUnit !== original.baseUnit || original.product.code !== original.itemCode) throw new TransferError(409, "Product configuration changed; reconciliation required");
         const ratio = line.unitCode === original.unitCode ? original : line.unitCode === original.baseUnit ? BASE_RATIO : undefined;
         if (!ratio) throw new TransferError(400, "Receive using the dispatched unit or base unit");
         const delta = toBaseMilli(line.quantity, ratio);
@@ -148,23 +171,38 @@ router.post("/:id/receive", requireAuth, async (req, res): Promise<void> => {
         const dispatched = toBaseMilli(original.dispatchedBaseQuantity.toFixed(3), BASE_RATIO);
         if (delta > dispatched) throw new TransferError(409, "Received quantity exceeds dispatch");
         const shortage = dispatched - delta;
+        const pieces = parsePieces(line.pieceCount, original.dispatchedPieceCount !== null);
+        if (pieces !== null && (original.baseUnit !== "KG" || line.unitCode === "PCS")) throw new TransferError(400, "Steel receipts require a weight unit");
+        if (pieces !== null && original.dispatchedPieceCount !== null && pieces > original.dispatchedPieceCount) throw new TransferError(409, "Received pieces exceed dispatch");
+        const shortagePieces = pieces === null ? null : original.dispatchedPieceCount! - pieces;
+        const varianceFlag = pieces === null ? null : shortage * 200n > dispatched;
+        let supervisorNote: string | null = null;
+        if (varianceFlag && (typeof line.supervisorNote !== "string" || !line.supervisorNote.trim())) throw new TransferError(409, "Supervisor note required above 0.5 percent weight variance");
+        if (line.supervisorNote !== undefined) {
+          if (pieces === null || typeof line.supervisorNote !== "string" || !line.supervisorNote.trim() || line.supervisorNote.trim().length > 500 || line.supervisorNote.includes("\u0000")) throw new TransferError(400, "Invalid supervisor note");
+          supervisorNote = line.supervisorNote.trim();
+        }
         let shortfallReason: string | null = null;
-        if (shortage > 0n) {
+        if (shortage > 0n || (shortagePieces ?? 0n) > 0n) {
           if (typeof line.shortfallReason !== "string" || !line.shortfallReason.trim()) throw new TransferError(409, "Shortfall requires a documented reason");
           if (line.shortfallReason.trim().length > 500 || line.shortfallReason.includes("\u0000")) throw new TransferError(400, "Invalid shortfall reason");
           shortfallReason = line.shortfallReason.trim();
         } else if (line.shortfallReason !== undefined) {
           throw new TransferError(400, "Shortfall reason requires an actual shortage");
         }
-        return { line, original, delta, shortage, shortfallReason, key: stockKey(user.companyId, original.itemCode, destination.code) };
+        return { line, original, delta, shortage, shortfallReason, pieces, shortagePieces, varianceFlag, supervisorNote, key: stockKey(user.companyId, original.itemCode, destination.code) };
       });
       for (const key of [...new Set(prepared.map(l => l.key))].sort()) await lock(tx, key);
+      if (prepared.some(line => line.supervisorNote !== null)) {
+        const supervisor = await tx.teamUser.findFirst({ where: { id: user.id, companyId: user.companyId, isActive: true, role: "YARD_SUPERVISOR", siteAccess: { some: { siteId: destination.id } } }, select: { id: true } });
+        if (!supervisor) throw new TransferError(403, "An assigned yard supervisor must record the note");
+      }
       const receipt = await tx.transferReceipt.create({ data: { transferId: id, receivedById: user.id } });
-      for (const { line, original, delta, shortage, shortfallReason } of prepared) {
-        const movement = await appendChecked(tx, user.companyId, original.itemCode, destination.code, user.id, delta);
+      for (const { line, original, delta, shortage, shortfallReason, pieces, shortagePieces, varianceFlag, supervisorNote } of prepared) {
+        const movement = await appendChecked(tx, user.companyId, original.itemCode, destination.code, user.id, delta, pieces);
         await tx.transferReceiptLine.create({ data: { transferReceiptId: receipt.id, transferLineId: original.id, movementId: movement.id,
           unitCode: line.unitCode, enteredQuantity: line.quantity, receivedBaseQuantity: formatBaseMilli(delta),
-          shortfallBaseQuantity: formatBaseMilli(shortage), shortfallReason } });
+          shortfallBaseQuantity: formatBaseMilli(shortage), shortfallReason, receivedPieceCount: pieces, shortfallPieceCount: shortagePieces, weightVarianceFlag: varianceFlag, supervisorNote } });
       }
       return loadTransfer(tx, id);
     }, options);
@@ -199,7 +237,7 @@ router.post("/:id/close-shortfall", requireAuth, async (req, res): Promise<void>
       if (!destination) throw new TransferError(409, "Destination site requires reconciliation");
       const admin = await tx.teamUser.findFirst({ where: { id: user.id, companyId: user.companyId, isActive: true, role: "ADMINISTRATOR", siteAccess: { some: { siteId: destination.id } } }, select: { id: true } });
       if (!admin) throw new TransferError(403, "Shortfall closure requires an assigned administrator");
-      if (header.shortfallClosure || !header.receipt?.lines.some(line => line.shortfallBaseQuantity.gt(0))) throw new TransferError(409, "No open shortfall to close");
+      if (header.shortfallClosure || !header.receipt?.lines.some(line => line.shortfallBaseQuantity.gt(0) || (line.shortfallPieceCount ?? 0n) > 0n)) throw new TransferError(409, "No open shortfall to close");
       // Confirmed loss only: never append or alter a stock movement on closure.
       await tx.transferShortfallClosure.create({ data: { transferId: id, closedById: admin.id, reason } });
       return loadTransfer(tx, id);

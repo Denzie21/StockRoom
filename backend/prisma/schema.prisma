@@ -306,6 +306,7 @@ model Transfer {
 }
 
 model TransferLine {
+  dispatchedPieceCount   BigInt?              @map("dispatched_piece_count")
   id                     String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   transferId             String               @map("transfer_id") @db.Uuid
   productId              String               @map("product_id") @db.Uuid
@@ -341,6 +342,10 @@ model TransferReceipt {
 }
 
 model TransferReceiptLine {
+  receivedPieceCount    BigInt?         @map("received_piece_count")
+  shortfallPieceCount   BigInt?         @map("shortfall_piece_count")
+  weightVarianceFlag    Boolean?        @map("weight_variance_flag")
+  supervisorNote        String?         @map("supervisor_note")
   shortfallBaseQuantity Decimal         @default(0) @map("shortfall_base_quantity") @db.Decimal(18, 3)
   shortfallReason       String?         @map("shortfall_reason")
   id                    String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
