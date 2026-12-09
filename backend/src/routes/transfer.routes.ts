@@ -246,3 +246,5 @@ router.post("/:id/close-shortfall", requireAuth, async (req, res): Promise<void>
   } catch (error) { sendError(error, res); }
 });
 export default router;
+
+export { TransferError, object, identifier, uuid, parseLines, stockKey, lock, authorize, appendChecked, loadTransfer, sendError };

@@ -13,8 +13,9 @@ datasource db {
 // ============================================
 
 model Company {
-  id   String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name String
+  transferRequests TransferRequest[]
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name             String
 
   users     TeamUser[]
   movements StockMovement[]
@@ -62,6 +63,7 @@ model StockMovement {
 // ============================================
 
 model TeamUser {
+  transferRequests          TransferRequest[]
   transferShortfallClosures TransferShortfallClosure[]
   id                        String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
 
@@ -120,11 +122,13 @@ enum UserRole {
 }
 
 model Site {
-  id        String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  companyId String  @map("company_id") @db.Uuid
-  code      String
-  name      String
-  isActive  Boolean @default(true) @map("is_active")
+  outgoingRequests TransferRequest[] @relation("RequestSource")
+  incomingRequests TransferRequest[] @relation("RequestDestination")
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId        String            @map("company_id") @db.Uuid
+  code             String
+  name             String
+  isActive         Boolean           @default(true) @map("is_active")
 
   company           Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
   users             UserSite[]
@@ -149,19 +153,20 @@ model UserSite {
 }
 
 model Product {
-  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  companyId    String   @map("company_id") @db.Uuid
-  code         String
-  name         String
-  category     String
-  brand        String?
-  grade        String?
-  size         String?
-  hsnCode      String?  @map("hsn_code")
-  baseUnit     String   @map("base_unit")
-  tracksPieces Boolean  @default(false) @map("tracks_pieces")
-  isActive     Boolean  @default(true) @map("is_active")
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  transferRequestLines TransferRequestLine[]
+  id                   String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId            String                @map("company_id") @db.Uuid
+  code                 String
+  name                 String
+  category             String
+  brand                String?
+  grade                String?
+  size                 String?
+  hsnCode              String?               @map("hsn_code")
+  baseUnit             String                @map("base_unit")
+  tracksPieces         Boolean               @default(false) @map("tracks_pieces")
+  isActive             Boolean               @default(true) @map("is_active")
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
 
   company            Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
   units              ProductUnit[]
@@ -282,6 +287,8 @@ model ReceiptLine {
 }
 
 model Transfer {
+  requestId         String?                   @unique @map("request_id") @db.Uuid
+  request           TransferRequest?          @relation(fields: [requestId], references: [id], onDelete: Restrict)
   shortfallClosure  TransferShortfallClosure?
   id                String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   companyId         String                    @map("company_id") @db.Uuid
@@ -374,4 +381,46 @@ model TransferShortfallClosure {
 
   @@index([closedById])
   @@map("transfer_shortfall_closures")
+}
+
+model TransferRequest {
+  id                String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String                @map("company_id") @db.Uuid
+  sourceSiteId      String                @map("source_site_id") @db.Uuid
+  destinationSiteId String                @map("destination_site_id") @db.Uuid
+  sourceCode        String                @map("source_code")
+  destinationCode   String                @map("destination_code")
+  requestedById     String                @map("requested_by_id") @db.Uuid
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  company           Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  sourceSite        Site                  @relation("RequestSource", fields: [sourceSiteId], references: [id], onDelete: Restrict)
+  destinationSite   Site                  @relation("RequestDestination", fields: [destinationSiteId], references: [id], onDelete: Restrict)
+  requestedBy       TeamUser              @relation(fields: [requestedById], references: [id], onDelete: Restrict)
+  lines             TransferRequestLine[]
+  transfer          Transfer?
+
+  @@index([companyId])
+  @@index([sourceSiteId])
+  @@index([destinationSiteId])
+  @@index([requestedById])
+  @@map("transfer_requests")
+}
+
+model TransferRequestLine {
+  id                    String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requestId             String          @map("request_id") @db.Uuid
+  productId             String          @map("product_id") @db.Uuid
+  itemCode              String          @map("item_code")
+  unitCode              String          @map("unit_code")
+  enteredQuantity       String          @map("entered_quantity")
+  baseUnit              String          @map("base_unit")
+  numerator             BigInt
+  denominator           BigInt
+  requestedBaseQuantity Decimal         @map("requested_base_quantity") @db.Decimal(18, 3)
+  request               TransferRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  product               Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([requestId, productId])
+  @@index([productId])
+  @@map("transfer_request_lines")
 }
