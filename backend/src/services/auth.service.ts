@@ -51,6 +51,7 @@ export async function login(
   if (
     !user ||
     !user.isActive ||
+    !user.companyId ||
     !passwordValid
   ) {
     return null;
@@ -78,6 +79,7 @@ export async function login(
       id: user.id,
       name: user.name,
       email: user.email,
+      companyId: user.companyId,
     },
   };
 }
@@ -103,12 +105,16 @@ export async function getAuthenticatedUser(
             id: true,
             name: true,
             email: true,
+            companyId: true,
           },
         },
       },
     });
 
-  return session?.user ?? null;
+  const user = session?.user;
+  if (!user?.companyId) return null;
+
+  return { ...user, companyId: user.companyId };
 }
 
 export async function logout(

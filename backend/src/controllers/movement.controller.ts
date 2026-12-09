@@ -47,7 +47,7 @@ export async function createMovement(
 
         // Never trust a client-supplied actor ID.
         actorId: user.id,
-      });
+      }, user.companyId);
 
     res.status(201).json({
       message: "Stock movement created successfully",
@@ -66,7 +66,8 @@ export async function getMovement(
   try {
     const movement =
       await movementService.getMovement(
-        req.params.id
+        req.params.id,
+        getAuthContext(res).user.companyId
       );
 
     if (!movement) {
@@ -92,7 +93,8 @@ export async function getMovements(
     const movements =
       await movementService.getMovements(
         req.query.itemId,
-        req.query.siteId
+        req.query.siteId,
+        getAuthContext(res).user.companyId
       );
 
     res.status(200).json({ movements });
@@ -110,7 +112,8 @@ export async function getStockOnHand(
     const stock =
       await movementService.getStockOnHand(
         req.query.itemId,
-        req.query.siteId
+        req.query.siteId,
+        getAuthContext(res).user.companyId
       );
 
     res.status(200).json(stock);

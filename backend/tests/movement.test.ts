@@ -36,6 +36,7 @@ const TEST_EMAIL =
 let server: Server;
 let baseUrl: string;
 let userId: string;
+let companyId: string;
 let sessionToken: string;
 
 interface Movement {
@@ -90,8 +91,14 @@ before(async () => {
 
   assert.equal(redisClient.isReady, true);
 
+  const company = await prisma.company.create({
+    data: { name: `Ledger regression ${randomUUID()}` },
+  });
+  companyId = company.id;
+
   const user = await prisma.teamUser.create({
     data: {
+      companyId,
       name: "Automated Ledger Test User",
       email: TEST_EMAIL,
       passwordHash: await hashPassword(TEST_PASSWORD),
@@ -709,6 +716,7 @@ test("validates and paginates inventory discovery", async () => {
       siteId: "SITE-TEST",
       quantity: 10,
       actorId: userId,
+      companyId,
     })),
   });
 

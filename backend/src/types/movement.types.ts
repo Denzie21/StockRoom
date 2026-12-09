@@ -1,5 +1,6 @@
 
 export interface CreateMovementInput {
+  companyId: string;
   itemId: string;
   siteId: string;
   quantity: number;
@@ -7,6 +8,7 @@ export interface CreateMovementInput {
 }
 
 export interface StockScope {
+  companyId: string;
   itemId: string;
   siteId: string;
 }

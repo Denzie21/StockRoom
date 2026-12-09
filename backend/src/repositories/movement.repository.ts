@@ -10,6 +10,7 @@ export const movementRepository = {
   async create(data: CreateMovementInput) {
     return prisma.stockMovement.create({
       data: {
+        companyId: data.companyId,
         itemId: data.itemId,
         siteId: data.siteId,
         quantity: data.quantity,
@@ -18,15 +19,16 @@ export const movementRepository = {
     });
   },
 
-  async findById(id: string) {
-    return prisma.stockMovement.findUnique({
-      where: { id },
+  async findById(id: string, companyId: string) {
+    return prisma.stockMovement.findFirst({
+      where: { id, companyId },
     });
   },
 
   async findAll(scope: StockScope) {
     return prisma.stockMovement.findMany({
       where: {
+        companyId: scope.companyId,
         itemId: scope.itemId,
         siteId: scope.siteId,
       },
@@ -41,6 +43,7 @@ export const movementRepository = {
   async getStockOnHand(scope: StockScope) {
     const result = await prisma.stockMovement.aggregate({
       where: {
+        companyId: scope.companyId,
         itemId: scope.itemId,
         siteId: scope.siteId,
       },

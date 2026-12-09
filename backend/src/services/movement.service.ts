@@ -32,7 +32,7 @@ function validateIdentifier(
 }
 
 export const movementService = {
-  async createMovement(input: unknown) {
+  async createMovement(input: unknown, companyId: string) {
     if (
       !input ||
       typeof input !== "object" ||
@@ -73,6 +73,7 @@ export const movementService = {
     }
 
     const movement: CreateMovementInput = {
+      companyId,
       itemId,
       siteId,
       actorId,
@@ -82,7 +83,7 @@ export const movementService = {
     return movementRepository.create(movement);
   },
 
-  async getMovement(id: unknown) {
+  async getMovement(id: unknown, companyId: string) {
     const movementId = validateIdentifier(id, "id");
 
     const uuidPattern =
@@ -94,14 +95,16 @@ export const movementService = {
       );
     }
 
-    return movementRepository.findById(movementId);
+    return movementRepository.findById(movementId, companyId);
   },
 
   async getMovements(
     itemId: unknown,
-    siteId: unknown
+    siteId: unknown,
+    companyId: string
   ) {
     const scope: StockScope = {
+      companyId,
       itemId: validateIdentifier(itemId, "itemId"),
       siteId: validateIdentifier(siteId, "siteId"),
     };
@@ -111,9 +114,11 @@ export const movementService = {
 
   async getStockOnHand(
     itemId: unknown,
-    siteId: unknown
+    siteId: unknown,
+    companyId: string
   ): Promise<StockOnHand> {
     const scope: StockScope = {
+      companyId,
       itemId: validateIdentifier(itemId, "itemId"),
       siteId: validateIdentifier(siteId, "siteId"),
     };
@@ -122,7 +127,8 @@ export const movementService = {
       await movementRepository.getStockOnHand(scope);
 
     return {
-      ...scope,
+      itemId: scope.itemId,
+      siteId: scope.siteId,
       quantity,
     };
   },

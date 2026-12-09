@@ -5,6 +5,7 @@ import type {
 } from "express";
 
 import { prisma } from "../config/prisma";
+import { getAuthContext } from "../middleware/auth.middleware";
 
 const PAGE_SIZE = 25;
 const MAX_PAGE = 400;
@@ -14,6 +15,7 @@ export async function getInventoryScopes(
   res: Response
 ): Promise<void> {
   try {
+    const { companyId } = getAuthContext(res).user;
     const rawQuery = req.query.q ?? "";
     const rawPage = req.query.page ?? "1";
 
@@ -49,24 +51,26 @@ export async function getInventoryScopes(
       await prisma.stockMovement.groupBy({
         by: ["itemId", "siteId"],
 
-        where: query
-          ? {
+        where: {
+          companyId,
+          ...(query ? {
             OR: [
               {
                 itemId: {
                   contains: query,
-                  mode: "insensitive",
+                  mode: "insensitive" as const,
                 },
               },
               {
                 siteId: {
                   contains: query,
-                  mode: "insensitive",
+                  mode: "insensitive" as const,
                 },
               },
             ],
           }
-          : {},
+          : {}),
+        },
 
         _sum: {
           quantity: true,

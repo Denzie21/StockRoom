@@ -8,8 +8,28 @@ datasource db {
   provider = "postgresql"
 }
 
+// ============================================
+// COMPANY
+// ============================================
+
+model Company {
+  id   String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name String
+
+  users     TeamUser[]
+  movements StockMovement[]
+
+  @@map("companies")
+}
+
+// ============================================
+// STOCK MOVEMENT LEDGER
+// ============================================
+
 model StockMovement {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  companyId String? @map("company_id") @db.Uuid
 
   itemId   String @map("item_id")
   siteId   String @map("site_id")
@@ -18,14 +38,23 @@ model StockMovement {
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
   @@index([itemId, siteId])
   @@index([actorId])
   @@index([createdAt])
+  @@index([companyId, itemId, siteId])
   @@map("stock_movements")
 }
 
+// ============================================
+// TEAM USER
+// ============================================
+
 model TeamUser {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  companyId String? @map("company_id") @db.Uuid
 
   name         String
   email        String  @unique
@@ -35,10 +64,17 @@ model TeamUser {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
   sessions AuthSession[]
 
+  @@index([companyId])
   @@map("team_users")
 }
+
+// ============================================
+// AUTHENTICATION SESSION
+// ============================================
 
 model AuthSession {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

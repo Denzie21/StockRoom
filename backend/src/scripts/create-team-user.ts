@@ -72,6 +72,15 @@ async function createTeamUser(): Promise<void> {
     );
   }
 
+  const companyId = process.env.STOCKROOM_COMPANY_ID?.trim();
+  if (!companyId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(companyId)) {
+    throw new ProvisioningError("An existing local company UUID is required in STOCKROOM_COMPANY_ID");
+  }
+  const company = await prisma.company.findUnique({ where: { id: companyId } });
+  if (!company) {
+    throw new ProvisioningError("Company not found");
+  }
+
   const existingUser =
     await prisma.teamUser.findUnique({
       where: { email },
@@ -92,6 +101,7 @@ async function createTeamUser(): Promise<void> {
       name,
       email,
       passwordHash,
+      companyId,
       isActive: true,
     },
     select: {
