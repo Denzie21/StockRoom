@@ -21,6 +21,8 @@ model Company {
   sites     Site[]
   products  Product[]
 
+  purchaseOrders PurchaseOrder[]
+
   @@map("companies")
 }
 
@@ -69,9 +71,10 @@ model TeamUser {
 
   company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
-  role       UserRole?
-  siteAccess UserSite[]
-  sessions   AuthSession[]
+  role           UserRole?
+  siteAccess     UserSite[]
+  sessions       AuthSession[]
+  purchaseOrders PurchaseOrder[]
 
   @@index([companyId])
   @@map("team_users")
@@ -114,8 +117,9 @@ model Site {
   name      String
   isActive  Boolean @default(true) @map("is_active")
 
-  company Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  users   UserSite[]
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  users          UserSite[]
+  purchaseOrders PurchaseOrder[]
 
   @@unique([companyId, code])
   @@map("sites")
@@ -148,8 +152,9 @@ model Product {
   isActive     Boolean  @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  company Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  units   ProductUnit[]
+  company            Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  units              ProductUnit[]
+  purchaseOrderLines PurchaseOrderLine[]
 
   @@unique([companyId, code])
   @@index([companyId, isActive])
@@ -168,4 +173,51 @@ model ProductUnit {
 
   @@id([productId, unitCode])
   @@map("product_units")
+}
+
+enum PurchaseOrderStatus {
+  OPEN
+  PARTIALLY_RECEIVED
+  RECEIVED
+}
+
+model PurchaseOrder {
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String              @map("company_id") @db.Uuid
+  createdById       String              @map("created_by_id") @db.Uuid
+  destinationSiteId String              @map("destination_site_id") @db.Uuid
+  siteId            String              @map("site_id")
+  supplierName      String              @map("supplier_name")
+  status            PurchaseOrderStatus @default(OPEN)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company         Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdBy       TeamUser            @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  destinationSite Site                @relation(fields: [destinationSiteId], references: [id], onDelete: Restrict)
+  lines           PurchaseOrderLine[]
+
+  @@index([companyId, status])
+  @@index([destinationSiteId])
+  @@index([createdById])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderLine {
+  id                   String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  purchaseOrderId      String  @map("purchase_order_id") @db.Uuid
+  productId            String  @map("product_id") @db.Uuid
+  unitCode             String  @map("unit_code")
+  enteredQuantity      String  @map("entered_quantity")
+  baseUnit             String  @map("base_unit")
+  numerator            BigInt
+  denominator          BigInt
+  orderedBaseQuantity  Decimal @map("ordered_base_quantity") @db.Decimal(18, 3)
+  receivedBaseQuantity Decimal @default(0) @map("received_base_quantity") @db.Decimal(18, 3)
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  product       Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([purchaseOrderId, productId])
+  @@index([productId])
+  @@map("purchase_order_lines")
 }

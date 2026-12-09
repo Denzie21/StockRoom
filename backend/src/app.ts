@@ -10,6 +10,7 @@ import movementRoutes from "./routes/movement.routes";
 import productRoutes from "./routes/product.routes";
 import productMovementRoutes from "./routes/product-movement.routes";
 import stockRoutes from "./routes/stock.routes";
+import purchaseOrderRoutes from "./routes/purchase-order.routes";
 
 const app = express();
 
@@ -128,6 +129,7 @@ if (teamApiEnabled) {
   app.use("/api/v1/products", productRoutes);
   app.use("/api/v1/movements", productMovementRoutes);
   app.use("/api/v1/stock", stockRoutes);
+  app.use("/api/v1/purchase-orders", purchaseOrderRoutes);
 }
 
 // ============================================
