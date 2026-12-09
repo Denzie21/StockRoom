@@ -1,6 +1,6 @@
 
 import { prisma } from "../config/prisma";
-import { formatBaseMilli, toBaseMilli } from "../services/unit-conversion";
+import { formatBaseMilli, toBaseMilli, UnitConversionError } from "../services/unit-conversion";
 import { legacyQuantity, BASE_RATIO } from "../services/ledger-quantity";
 
 import type {
@@ -22,14 +22,52 @@ export class InsufficientStockError extends Error {
   }
 }
 
-export const movementRepository = {
-  async create(data: CreateMovementInput) {
-    // Lock all writers for this exact company/item/site scope.
-    const lockKey = JSON.stringify([
-      "stockroom:stock:v1", data.companyId, data.itemId, data.siteId,
-    ]);
+export class ProductMovementError extends Error {
+  constructor(public readonly status: 400 | 404 | 409, message: string) {
+    super(message);
+    this.name = "ProductMovementError";
+  }
+}
 
+export interface ProductMovementInput {
+  companyId: string;
+  actorId: string;
+  productId: string;
+  siteId: string;
+  quantity: string;
+  unitCode: string;
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// One transaction implementation and lock namespace for both API versions.
+async function appendMovement(data: CreateMovementInput | ProductMovementInput) {
     return prisma.$transaction(async (tx) => {
+      let itemId: string;
+      let delta: bigint;
+      if ("productId" in data) {
+        const product = await tx.product.findFirst({
+          where: { id: data.productId, companyId: data.companyId, isActive: true },
+          select: { code: true, baseUnit: true, units: { select: { unitCode: true, numerator: true, denominator: true } } },
+        });
+        if (!product) throw new ProductMovementError(404, "Product not found");
+        itemId = product.code;
+        const ratio = data.unitCode === product.baseUnit ? BASE_RATIO : product.units.find(unit => unit.unitCode === data.unitCode);
+        if (!ratio) throw new ProductMovementError(400, "Unit is not permitted for this product");
+        try {
+          delta = toBaseMilli(data.quantity, ratio);
+        } catch (error) {
+          if (error instanceof UnitConversionError) throw new ProductMovementError(400, error.message);
+          throw error;
+        }
+        if (delta === 0n) throw new ProductMovementError(400, "Quantity must be non-zero");
+      } else {
+        itemId = data.itemId;
+        delta = toBaseMilli(String(data.quantity), BASE_RATIO);
+      }
+      const lockKey = JSON.stringify([
+        "stockroom:stock:v1", data.companyId, itemId, data.siteId,
+      ]);
       // siteId in the existing ledger is a site CODE, scoped by company.
       const site = await tx.site.findFirst({
         where: { companyId: data.companyId, code: data.siteId, isActive: true },
@@ -58,12 +96,25 @@ export const movementRepository = {
         FROM pg_advisory_xact_lock(hashtextextended(${lockKey}::text, 0::bigint))
       `;
 
+      // Legacy whole-unit writes cannot bypass catalog conversions, even for
+      // discontinued products or when the caller supplies a product UUID.
+      if (!("productId" in data)) {
+        const catalogued = await tx.product.findFirst({
+          where: {
+            companyId: data.companyId,
+            OR: [{ code: itemId }, ...(UUID_PATTERN.test(itemId) ? [{ id: itemId }] : [])],
+          },
+          select: { id: true },
+        });
+        if (catalogued) throw new ProductMovementError(409, "Use the product-aware movement API");
+      }
+
       // Use a separate statement after obtaining the lock. ReadCommitted
       // sees movements committed by the previous lock holder.
       const result = await tx.stockMovement.aggregate({
         where: {
           companyId: data.companyId,
-          itemId: data.itemId,
+          itemId,
           siteId: data.siteId,
         },
         _sum: { quantity: true },
@@ -71,29 +122,50 @@ export const movementRepository = {
 
       // Exact arithmetic in thousandths. No floating-point balance checks.
       const available = toBaseMilli(result._sum.quantity?.toFixed(3) ?? "0", BASE_RATIO);
-      const projected = available + toBaseMilli(String(data.quantity), BASE_RATIO);
+      const projected = available + delta;
       if (projected < 0n) {
         throw new InsufficientStockError();
       }
       // Fail closed if the projected balance cannot be stored or represented
       // faithfully by the legacy numeric JSON contract.
-      legacyQuantity(formatBaseMilli(projected));
+      // Preserve compatibility with existing numeric reads while v1 stock
+      // reads are being developed. Fail before inserting any movement.
+      const exactQuantity = formatBaseMilli(delta);
+      try {
+        legacyQuantity(formatBaseMilli(projected));
+        legacyQuantity(exactQuantity);
+      } catch (error) {
+        if (error instanceof UnitConversionError || error instanceof RangeError) {
+          throw new ProductMovementError(409, "Quantity exceeds the current ledger compatibility range");
+        }
+        throw error;
+      }
 
-      const movement = await tx.stockMovement.create({
+      return tx.stockMovement.create({
         data: {
           companyId: data.companyId,
-          itemId: data.itemId,
+          itemId,
           siteId: data.siteId,
-          quantity: data.quantity,
+          quantity: exactQuantity,
           actorId: data.actorId,
         },
       });
-      return { ...movement, quantity: legacyQuantity(movement.quantity.toFixed(3)) };
     }, {
       isolationLevel: "ReadCommitted",
       maxWait: 30000,
       timeout: 30000,
     });
+}
+
+export const movementRepository = {
+  async create(data: CreateMovementInput) {
+    const movement = await appendMovement(data);
+    return { ...movement, quantity: legacyQuantity(movement.quantity.toFixed(3)) };
+  },
+
+  async createProduct(data: ProductMovementInput) {
+    const movement = await appendMovement(data);
+    return { ...movement, quantity: movement.quantity.toFixed(3) };
   },
 
   async findById(id: string, companyId: string) {
