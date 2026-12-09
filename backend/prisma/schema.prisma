@@ -19,6 +19,7 @@ model Company {
   users     TeamUser[]
   movements StockMovement[]
   sites     Site[]
+  products  Product[]
 
   @@map("companies")
 }
@@ -129,4 +130,40 @@ model UserSite {
   @@id([userId, siteId])
   @@index([siteId])
   @@map("user_sites")
+}
+
+model Product {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  code      String
+  name      String
+  category  String
+  brand     String?
+  grade     String?
+  size      String?
+  hsnCode   String?  @map("hsn_code")
+  baseUnit  String   @map("base_unit")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  units   ProductUnit[]
+
+  @@unique([companyId, code])
+  @@index([companyId, isActive])
+  @@map("products")
+}
+
+// One alternate unit equals numerator / denominator base units.
+// Exact positive integer ratio: do not round conversion factors.
+model ProductUnit {
+  productId   String @map("product_id") @db.Uuid
+  unitCode    String @map("unit_code")
+  numerator   BigInt
+  denominator BigInt
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@id([productId, unitCode])
+  @@map("product_units")
 }
