@@ -24,6 +24,30 @@ function uuid(value: unknown, field: string): string {
   if (!UUID.test(id)) throw new ReceiptError(400, `Invalid ${field}`);
   return id;
 }
+const MAX_PIECES = 9223372036854775807n;
+function parseWeight(value: unknown): bigint {
+  if (typeof value !== "string" || !/^\d{1,15}(?:\.\d{1,3})?$/.test(value)) {
+    throw new ReceiptError(400, "Weight must be a non-negative decimal string with at most three decimal places");
+  }
+  return toBaseMilli(value, BASE_RATIO);
+}
+function parseWeighbridge(value: unknown) {
+  const data = record(value);
+  const slipNumber = identifier(data.slipNumber, "weighbridge slip number", 200);
+  const gross = parseWeight(data.grossKg);
+  const tare = parseWeight(data.tareKg);
+  const invoice = parseWeight(data.invoiceWeightKg);
+  if (gross <= tare || invoice <= 0n) throw new ReceiptError(400, "Gross must exceed tare and invoice weight must be positive");
+  const net = gross - tare;
+  const difference = net >= invoice ? net - invoice : invoice - net;
+  return { slipNumber, gross, tare, invoice, net, varianceFlag: difference * 200n > invoice };
+}
+function parsePieces(value: unknown): bigint {
+  if (typeof value !== "string" || !/^[0-9]{1,19}$/.test(value)) throw new ReceiptError(400, "Piece count must be a positive whole-number string");
+  const pieces = BigInt(value);
+  if (pieces <= 0n || pieces > MAX_PIECES) throw new ReceiptError(400, "Piece count is outside the supported range");
+  return pieces;
+}
 function parseReceipt(value: unknown) {
   const data = record(value);
   const purchaseOrderId = uuid(data.purchaseOrderId, "purchase order ID");
@@ -42,7 +66,7 @@ function parseReceipt(value: unknown) {
     if (typeof quantity !== "string" || !/^\d{1,18}(?:\.\d{1,12})?$/.test(quantity)) {
       throw new ReceiptError(400, "Quantity must be a positive decimal string");
     }
-    return { purchaseOrderLineId, unitCode, quantity };
+    return { purchaseOrderLineId, unitCode, quantity, pieceCount: line.pieceCount, weighbridge: line.weighbridge };
   });
   return { purchaseOrderId, deliveryReference, lines };
 }
@@ -86,18 +110,31 @@ router.post("/", requireAuth, async (req, res): Promise<void> => {
         }
         const product = original.product;
         if (product.baseUnit !== original.baseUnit) throw new ReceiptError(409, "Product base unit changed; reconcile the order");
-        // A steel receipt needs a separate measured-weight/piece contract.
-        if (product.tracksPieces) throw new ReceiptError(409, "Dual-tracked receiving requires the steel receiving workflow");
+        // Dual-tracked steel requires explicit measured KG and whole pieces.
+        if (product.tracksPieces && product.baseUnit !== "KG") throw new ReceiptError(409, "Dual tracking requires KG base unit");
+        if (product.tracksPieces && (line.weighbridge === undefined || line.pieceCount === undefined || line.unitCode === "PCS")) {
+          throw new ReceiptError(400, "Steel receipt requires a permitted weight unit, weighbridge data and piece count");
+        }
+        if (!product.tracksPieces && line.pieceCount !== undefined) throw new ReceiptError(400, "Piece count is only permitted for dual-tracked products");
+        const pieceCount = product.tracksPieces ? parsePieces(line.pieceCount) : null;
+        const weighbridge = line.weighbridge === undefined ? null : parseWeighbridge(line.weighbridge);
+        // A single slip represents one weighed material in this slice. Do not
+        // allocate a mixed truck's gross/tare to multiple product lines.
+        if (weighbridge && (product.baseUnit !== "KG" || input.lines.length !== 1)) {
+          throw new ReceiptError(400, "Weighed receipts require one KG-based product line");
+        }
         // Use the ordered unit snapshot even if the catalog ratio changed.
         const ratio = line.unitCode === original.unitCode ? original : line.unitCode === original.baseUnit ? BASE_RATIO : product.units.find(unit => unit.unitCode === line.unitCode);
         if (!ratio) throw new ReceiptError(400, "Unit is not permitted for this product");
-        const delta = toBaseMilli(line.quantity, ratio);
+        const enteredBase = toBaseMilli(line.quantity, ratio);
+        if (weighbridge && enteredBase !== weighbridge.net) throw new ReceiptError(400, "Entered quantity must equal measured net weight");
+        const delta = weighbridge ? weighbridge.net : enteredBase;
         if (delta <= 0n) throw new ReceiptError(400, "Received quantity must be positive");
         const ordered = toBaseMilli(original.orderedBaseQuantity.toFixed(3), BASE_RATIO);
         const alreadyReceived = toBaseMilli(original.receivedBaseQuantity.toFixed(3), BASE_RATIO);
         const next = alreadyReceived + delta;
         if (next > ordered) throw new ReceiptError(409, "Receipt exceeds outstanding ordered quantity");
-        return { line, original, ratio, delta, next, itemId: product.code,
+        return { line, original, ratio, delta, next, pieceCount, weighbridge, itemId: product.code,
           lockKey: JSON.stringify(["stockroom:stock:v1", user.companyId, product.code, site.code]) };
       });
       // Deterministic lock ordering across multi-product receipts. The namespace
@@ -111,12 +148,20 @@ router.post("/", requireAuth, async (req, res): Promise<void> => {
       for (const line of prepared) {
         const stock = await tx.stockMovement.aggregate({
           where: { companyId: user.companyId, itemId: line.itemId, siteId: site.code },
-          _sum: { quantity: true }, _count: { pieceDelta: true },
+          _sum: { quantity: true, pieceDelta: true }, _count: { _all: true, pieceDelta: true },
         });
-        if (stock._count.pieceDelta !== 0) throw new ReceiptError(409, "Existing dual-tracked history requires reconciliation");
+        if (line.pieceCount !== null ? stock._count._all !== stock._count.pieceDelta : stock._count.pieceDelta !== 0) {
+          throw new ReceiptError(409, "Existing piece history requires reconciliation");
+        }
         try {
           const available = toBaseMilli(stock._sum.quantity?.toFixed(3) ?? "0", BASE_RATIO);
           if (available < 0n) throw new ReceiptError(409, "Existing negative balance requires reconciliation");
+          if (line.pieceCount !== null) {
+            const pieces = stock._sum.pieceDelta ?? 0n;
+            if (pieces < 0n || (available === 0n) !== (pieces === 0n) || pieces + line.pieceCount > MAX_PIECES) {
+              throw new ReceiptError(409, "Existing weight or piece balance requires reconciliation");
+            }
+          }
           legacyQuantity(formatBaseMilli(available + line.delta));
           legacyQuantity(formatBaseMilli(line.delta));
         } catch (error) {
@@ -132,13 +177,20 @@ router.post("/", requireAuth, async (req, res): Promise<void> => {
       for (const line of prepared) {
         const movement = await tx.stockMovement.create({ data: {
           companyId: user.companyId, itemId: line.itemId, siteId: site.code,
-          quantity: formatBaseMilli(line.delta), actorId: receiver.id, pieceDelta: null,
+          quantity: formatBaseMilli(line.delta), actorId: receiver.id, pieceDelta: line.pieceCount,
         } });
         await tx.receiptLine.create({ data: {
           receiptId: receipt.id, purchaseOrderLineId: line.original.id, movementId: movement.id,
           unitCode: line.line.unitCode, enteredQuantity: line.line.quantity, baseUnit: line.original.baseUnit,
           numerator: line.ratio.numerator, denominator: line.ratio.denominator,
           receivedBaseQuantity: formatBaseMilli(line.delta),
+          pieceCount: line.pieceCount,
+          slipNumber: line.weighbridge?.slipNumber ?? null,
+          grossKg: line.weighbridge ? formatBaseMilli(line.weighbridge.gross) : null,
+          tareKg: line.weighbridge ? formatBaseMilli(line.weighbridge.tare) : null,
+          netKg: line.weighbridge ? formatBaseMilli(line.weighbridge.net) : null,
+          invoiceWeightKg: line.weighbridge ? formatBaseMilli(line.weighbridge.invoice) : null,
+          varianceFlag: line.weighbridge?.varianceFlag ?? null,
         } });
         await tx.purchaseOrderLine.update({ where: { id: line.original.id }, data: { receivedBaseQuantity: formatBaseMilli(line.next) } });
       }
@@ -149,6 +201,11 @@ router.post("/", requireAuth, async (req, res): Promise<void> => {
       const saved = await tx.receipt.findUniqueOrThrow({ where: { id: receipt.id }, include: { lines: { orderBy: { purchaseOrderLineId: "asc" } } } });
       return { receipt: { ...saved, lines: saved.lines.map(line => ({ ...line,
         numerator: line.numerator.toString(), denominator: line.denominator.toString(), receivedBaseQuantity: line.receivedBaseQuantity.toFixed(3),
+        pieceCount: line.pieceCount?.toString() ?? null,
+        weighbridge: line.slipNumber !== null ? {
+          slipNumber: line.slipNumber, grossKg: line.grossKg?.toFixed(3), tareKg: line.tareKg?.toFixed(3),
+          netKg: line.netKg?.toFixed(3), invoiceWeightKg: line.invoiceWeightKg?.toFixed(3), varianceFlag: line.varianceFlag,
+        } : null,
       })) }, purchaseOrderStatus: status };
     }, { isolationLevel: "ReadCommitted", maxWait: 10000, timeout: 25000 });
     res.status(201).json(result);

@@ -243,6 +243,14 @@ model Receipt {
 }
 
 model ReceiptLine {
+  pieceCount      BigInt?  @map("piece_count")
+  slipNumber      String?  @map("slip_number")
+  grossKg         Decimal? @map("gross_kg") @db.Decimal(18, 3)
+  tareKg          Decimal? @map("tare_kg") @db.Decimal(18, 3)
+  netKg           Decimal? @map("net_kg") @db.Decimal(18, 3)
+  invoiceWeightKg Decimal? @map("invoice_weight_kg") @db.Decimal(18, 3)
+  varianceFlag    Boolean? @map("variance_flag")
+
   id                   String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   receiptId            String  @map("receipt_id") @db.Uuid
   purchaseOrderLineId  String  @map("purchase_order_line_id") @db.Uuid
