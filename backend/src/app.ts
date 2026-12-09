@@ -7,6 +7,7 @@ import { env } from "./config/env";
 import healthRoutes from "./routes/health.routes";
 import authRoutes from "./routes/auth.routes";
 import movementRoutes from "./routes/movement.routes";
+import productRoutes from "./routes/product.routes";
 
 const app = express();
 
@@ -122,6 +123,7 @@ if (teamApiEnabled) {
   app.use("/api/auth", authRoutes);
 
   app.use("/api", movementRoutes);
+  app.use("/api/v1/products", productRoutes);
 }
 
 // ============================================
