@@ -43,7 +43,8 @@ model StockMovement {
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company     Company?     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  receiptLine ReceiptLine?
 
   @@index([itemId, siteId])
   @@index([actorId])
@@ -75,6 +76,7 @@ model TeamUser {
   siteAccess     UserSite[]
   sessions       AuthSession[]
   purchaseOrders PurchaseOrder[]
+  receipts       Receipt[]
 
   @@index([companyId])
   @@map("team_users")
@@ -195,6 +197,7 @@ model PurchaseOrder {
   createdBy       TeamUser            @relation(fields: [createdById], references: [id], onDelete: Restrict)
   destinationSite Site                @relation(fields: [destinationSiteId], references: [id], onDelete: Restrict)
   lines           PurchaseOrderLine[]
+  receipts        Receipt[]
 
   @@index([companyId, status])
   @@index([destinationSiteId])
@@ -216,8 +219,46 @@ model PurchaseOrderLine {
 
   purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
   product       Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  receiptLines  ReceiptLine[]
 
   @@unique([purchaseOrderId, productId])
   @@index([productId])
   @@map("purchase_order_lines")
+}
+
+model Receipt {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  purchaseOrderId   String   @map("purchase_order_id") @db.Uuid
+  receivedById      String   @map("received_by_id") @db.Uuid
+  deliveryReference String   @map("delivery_reference")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  receivedBy    TeamUser      @relation(fields: [receivedById], references: [id], onDelete: Restrict)
+  lines         ReceiptLine[]
+
+  @@unique([purchaseOrderId, deliveryReference])
+  @@index([receivedById])
+  @@map("receipts")
+}
+
+model ReceiptLine {
+  id                   String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  receiptId            String  @map("receipt_id") @db.Uuid
+  purchaseOrderLineId  String  @map("purchase_order_line_id") @db.Uuid
+  movementId           String  @unique @map("movement_id") @db.Uuid
+  unitCode             String  @map("unit_code")
+  enteredQuantity      String  @map("entered_quantity")
+  baseUnit             String  @map("base_unit")
+  numerator            BigInt
+  denominator          BigInt
+  receivedBaseQuantity Decimal @map("received_base_quantity") @db.Decimal(18, 3)
+
+  receipt           Receipt           @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  purchaseOrderLine PurchaseOrderLine @relation(fields: [purchaseOrderLineId], references: [id], onDelete: Restrict)
+  movement          StockMovement     @relation(fields: [movementId], references: [id], onDelete: Restrict)
+
+  @@unique([receiptId, purchaseOrderLineId])
+  @@index([purchaseOrderLineId])
+  @@map("receipt_lines")
 }
