@@ -9,7 +9,7 @@ import {
   MovementValidationError,
 } from "../services/movement.service";
 
-import { InsufficientStockError } from "../repositories/movement.repository";
+import { InsufficientStockError, SiteAccessError } from "../repositories/movement.repository";
 
 import {
   getAuthContext,
@@ -19,6 +19,11 @@ function handleError(
   error: unknown,
   res: Response
 ): void {
+  if (error instanceof SiteAccessError) {
+    res.status(error.status).json({ error: error.message });
+    return;
+  }
+
   if (error instanceof InsufficientStockError) {
     res.status(409).json({ error: error.message });
     return;

@@ -6,6 +6,13 @@ import type {
   StockScope,
 } from "../types/movement.types";
 
+export class SiteAccessError extends Error {
+  constructor(public readonly status: 403 | 404) {
+    super(status === 404 ? "Site not found" : "Site access denied");
+    this.name = "SiteAccessError";
+  }
+}
+
 export class InsufficientStockError extends Error {
   constructor() {
     super("Insufficient stock");
@@ -21,6 +28,27 @@ export const movementRepository = {
     ]);
 
     return prisma.$transaction(async (tx) => {
+      // siteId in the existing ledger is a site CODE, scoped by company.
+      const site = await tx.site.findFirst({
+        where: { companyId: data.companyId, code: data.siteId, isActive: true },
+        select: { id: true },
+      });
+      if (!site) throw new SiteAccessError(404);
+
+      // Generic manual ledger writes are restricted to administrators and yard
+      // supervisors. Other roles will use their specific workflow endpoints.
+      const authorized = await tx.teamUser.findFirst({
+        where: {
+          id: data.actorId,
+          companyId: data.companyId,
+          isActive: true,
+          role: { in: ["ADMINISTRATOR", "YARD_SUPERVISOR"] },
+          siteAccess: { some: { siteId: site.id } },
+        },
+        select: { id: true },
+      });
+      if (!authorized) throw new SiteAccessError(403);
+
       // The lock is held until the transaction commits or rolls back.
       // Return an integer instead of PostgreSQL's unsupported void type.
       await tx.$queryRaw<Array<{ locked: number }>>`

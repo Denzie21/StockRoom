@@ -18,6 +18,7 @@ model Company {
 
   users     TeamUser[]
   movements StockMovement[]
+  sites     Site[]
 
   @@map("companies")
 }
@@ -66,7 +67,9 @@ model TeamUser {
 
   company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
-  sessions AuthSession[]
+  role       UserRole?
+  siteAccess UserSite[]
+  sessions   AuthSession[]
 
   @@index([companyId])
   @@map("team_users")
@@ -91,4 +94,39 @@ model AuthSession {
   @@index([userId])
   @@index([expiresAt])
   @@map("auth_sessions")
+}
+
+enum UserRole {
+  ADMINISTRATOR
+  YARD_SUPERVISOR
+  PURCHASE
+  SHOWROOM_MANAGER
+  SHOWROOM_STAFF
+  VIEWER
+}
+
+model Site {
+  id        String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId String  @map("company_id") @db.Uuid
+  code      String
+  name      String
+  isActive  Boolean @default(true) @map("is_active")
+
+  company Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  users   UserSite[]
+
+  @@unique([companyId, code])
+  @@map("sites")
+}
+
+model UserSite {
+  userId String @map("user_id") @db.Uuid
+  siteId String @map("site_id") @db.Uuid
+
+  user TeamUser @relation(fields: [userId], references: [id], onDelete: Restrict)
+  site Site     @relation(fields: [siteId], references: [id], onDelete: Restrict)
+
+  @@id([userId, siteId])
+  @@index([siteId])
+  @@map("user_sites")
 }

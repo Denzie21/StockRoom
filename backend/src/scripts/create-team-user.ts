@@ -81,6 +81,18 @@ async function createTeamUser(): Promise<void> {
     throw new ProvisioningError("Company not found");
   }
 
+  const roles = ["ADMINISTRATOR", "YARD_SUPERVISOR", "PURCHASE", "SHOWROOM_MANAGER", "SHOWROOM_STAFF", "VIEWER"] as const;
+  const role = roles.find(value => value === process.env.STOCKROOM_ACCOUNT_ROLE?.trim());
+  const siteCodes = [...new Set((process.env.STOCKROOM_SITE_CODES ?? "").split(",").map(code => code.trim()).filter(Boolean))];
+  if (!role || !siteCodes.length) {
+    throw new ProvisioningError("Set STOCKROOM_ACCOUNT_ROLE and STOCKROOM_SITE_CODES (comma-separated existing site codes)");
+  }
+  const sites = await prisma.site.findMany({
+    where: { companyId, isActive: true, code: { in: siteCodes } },
+    select: { id: true },
+  });
+  if (sites.length !== siteCodes.length) throw new ProvisioningError("An assigned site was not found or is inactive");
+
   const existingUser =
     await prisma.teamUser.findUnique({
       where: { email },
@@ -96,12 +108,14 @@ async function createTeamUser(): Promise<void> {
   const passwordHash =
     await hashPassword(password);
 
-  const user = await prisma.teamUser.create({
+  const user = await prisma.$transaction(async (tx) => {
+    const created = await tx.teamUser.create({
     data: {
       name,
       email,
       passwordHash,
       companyId,
+      role,
       isActive: true,
     },
     select: {
@@ -110,7 +124,11 @@ async function createTeamUser(): Promise<void> {
       email: true,
       isActive: true,
       createdAt: true,
+      role: true,
     },
+    });
+    await tx.userSite.createMany({ data: sites.map(site => ({ userId: created.id, siteId: site.id })) });
+    return created;
   });
 
   console.log("Team account created successfully");

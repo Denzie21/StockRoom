@@ -99,6 +99,7 @@ before(async () => {
   const user = await prisma.teamUser.create({
     data: {
       companyId,
+      role: "YARD_SUPERVISOR",
       name: "Automated Ledger Test User",
       email: TEST_EMAIL,
       passwordHash: await hashPassword(TEST_PASSWORD),
@@ -109,6 +110,10 @@ before(async () => {
   });
 
   userId = user.id;
+  for (const code of ["SITE-TEST", "SITE-OTHER"]) {
+    const site = await prisma.site.create({ data: { companyId, code, name: code } });
+    await prisma.userSite.create({ data: { userId, siteId: site.id } });
+  }
 
   server = app.listen(0, "127.0.0.1");
 

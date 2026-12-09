@@ -22,6 +22,15 @@ function hashToken(token: string): string {
     .digest("hex");
 }
 
+function hasActiveCompanySite(user: {
+  companyId: string | null;
+  siteAccess: Array<{ site: { companyId: string; isActive: boolean } }>;
+}): boolean {
+  return !!user.companyId && user.siteAccess.some(({ site }) =>
+    site.isActive && site.companyId === user.companyId
+  );
+}
+
 export async function login(
   emailInput: unknown,
   password: unknown
@@ -41,6 +50,9 @@ export async function login(
 
   const user = await prisma.teamUser.findUnique({
     where: { email },
+    include: {
+      siteAccess: { select: { site: { select: { companyId: true, isActive: true } } } },
+    },
   });
 
   const passwordValid = await verifyPassword(
@@ -52,6 +64,8 @@ export async function login(
     !user ||
     !user.isActive ||
     !user.companyId ||
+    !user.role ||
+    !hasActiveCompanySite(user) ||
     !passwordValid
   ) {
     return null;
@@ -80,6 +94,7 @@ export async function login(
       name: user.name,
       email: user.email,
       companyId: user.companyId,
+      role: user.role,
     },
   };
 }
@@ -106,15 +121,20 @@ export async function getAuthenticatedUser(
             name: true,
             email: true,
             companyId: true,
+            role: true,
+            siteAccess: { select: { site: { select: { companyId: true, isActive: true } } } },
           },
         },
       },
     });
 
   const user = session?.user;
-  if (!user?.companyId) return null;
+  if (!user?.companyId || !user.role || !hasActiveCompanySite(user)) return null;
 
-  return { ...user, companyId: user.companyId };
+  return {
+    id: user.id, name: user.name, email: user.email,
+    companyId: user.companyId, role: user.role,
+  };
 }
 
 export async function logout(

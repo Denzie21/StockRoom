@@ -41,12 +41,15 @@ test("stock never becomes negative under 50 simultaneous issues", { timeout: 120
     const user = await prisma.teamUser.create({
       data: {
         companyId: company.id,
+        role: "YARD_SUPERVISOR",
         name: "Synthetic Test User",
         email,
         passwordHash: await hashPassword(password),
       },
     });
     userId = user.id;
+    const site = await prisma.site.create({ data: { companyId: company.id, code: siteId, name: "Synthetic Site" } });
+    await prisma.userSite.create({ data: { userId: user.id, siteId: site.id } });
 
     await connectRedis();
     assert.equal(redisClient.isReady, true);

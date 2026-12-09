@@ -88,11 +88,15 @@ test("a company A user cannot read company B stock", { timeout: 120_000 }, async
       `;
       await tx.$executeRaw`
         INSERT INTO public.team_users
-          (id, name, email, password_hash, is_active, updated_at, company_id)
+          (id, name, email, password_hash, is_active, updated_at, company_id, role)
         VALUES
-          (${userA}::uuid, 'Company A Test User', ${emailA}, ${hashA}, true, NOW(), ${companyA}::uuid),
-          (${userB}::uuid, 'Company B Test User', ${emailB}, ${hashB}, true, NOW(), ${companyB}::uuid)
+          (${userA}::uuid, 'Company A Test User', ${emailA}, ${hashA}, true, NOW(), ${companyA}::uuid, 'YARD_SUPERVISOR'),
+          (${userB}::uuid, 'Company B Test User', ${emailB}, ${hashB}, true, NOW(), ${companyB}::uuid, 'YARD_SUPERVISOR')
       `;
+      for (const [companyId, userId] of [[companyA, userA], [companyB, userB]]) {
+        const site = await tx.site.create({ data: { companyId, code: siteId, name: "Synthetic Site" } });
+        await tx.userSite.create({ data: { userId, siteId: site.id } });
+      }
       await tx.$executeRaw`
         INSERT INTO public.stock_movements
           (item_id, site_id, quantity, actor_id, company_id)
