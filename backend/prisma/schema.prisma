@@ -23,6 +23,8 @@ model Company {
 
   purchaseOrders PurchaseOrder[]
 
+  transfers Transfer[]
+
   @@map("companies")
 }
 
@@ -43,8 +45,10 @@ model StockMovement {
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  company     Company?     @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  receiptLine ReceiptLine?
+  company              Company?             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  receiptLine          ReceiptLine?
+  transferDispatchLine TransferLine?
+  transferReceiptLine  TransferReceiptLine?
 
   @@index([itemId, siteId])
   @@index([actorId])
@@ -72,11 +76,13 @@ model TeamUser {
 
   company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
-  role           UserRole?
-  siteAccess     UserSite[]
-  sessions       AuthSession[]
-  purchaseOrders PurchaseOrder[]
-  receipts       Receipt[]
+  role                UserRole?
+  siteAccess          UserSite[]
+  sessions            AuthSession[]
+  purchaseOrders      PurchaseOrder[]
+  receipts            Receipt[]
+  dispatchedTransfers Transfer[]
+  transferReceipts    TransferReceipt[]
 
   @@index([companyId])
   @@map("team_users")
@@ -119,9 +125,11 @@ model Site {
   name      String
   isActive  Boolean @default(true) @map("is_active")
 
-  company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  users          UserSite[]
-  purchaseOrders PurchaseOrder[]
+  company           Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  users             UserSite[]
+  purchaseOrders    PurchaseOrder[]
+  outgoingTransfers Transfer[]      @relation("TransferSource")
+  incomingTransfers Transfer[]      @relation("TransferDestination")
 
   @@unique([companyId, code])
   @@map("sites")
@@ -157,6 +165,7 @@ model Product {
   company            Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
   units              ProductUnit[]
   purchaseOrderLines PurchaseOrderLine[]
+  transferLines      TransferLine[]
 
   @@unique([companyId, code])
   @@index([companyId, isActive])
@@ -269,4 +278,78 @@ model ReceiptLine {
   @@unique([receiptId, purchaseOrderLineId])
   @@index([purchaseOrderLineId])
   @@map("receipt_lines")
+}
+
+model Transfer {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String           @map("company_id") @db.Uuid
+  sourceSiteId      String           @map("source_site_id") @db.Uuid
+  destinationSiteId String           @map("destination_site_id") @db.Uuid
+  sourceCode        String           @map("source_code")
+  destinationCode   String           @map("destination_code")
+  dispatchedById    String           @map("dispatched_by_id") @db.Uuid
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  company           Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  sourceSite        Site             @relation("TransferSource", fields: [sourceSiteId], references: [id], onDelete: Restrict)
+  destinationSite   Site             @relation("TransferDestination", fields: [destinationSiteId], references: [id], onDelete: Restrict)
+  dispatchedBy      TeamUser         @relation(fields: [dispatchedById], references: [id], onDelete: Restrict)
+  lines             TransferLine[]
+  receipt           TransferReceipt?
+
+  @@index([companyId])
+  @@index([sourceSiteId])
+  @@index([destinationSiteId])
+  @@index([dispatchedById])
+  @@map("transfers")
+}
+
+model TransferLine {
+  id                     String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  transferId             String               @map("transfer_id") @db.Uuid
+  productId              String               @map("product_id") @db.Uuid
+  itemCode               String               @map("item_code")
+  dispatchMovementId     String               @unique @map("dispatch_movement_id") @db.Uuid
+  unitCode               String               @map("unit_code")
+  enteredQuantity        String               @map("entered_quantity")
+  baseUnit               String               @map("base_unit")
+  numerator              BigInt
+  denominator            BigInt
+  dispatchedBaseQuantity Decimal              @map("dispatched_base_quantity") @db.Decimal(18, 3)
+  transfer               Transfer             @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  product                Product              @relation(fields: [productId], references: [id], onDelete: Restrict)
+  dispatchMovement       StockMovement        @relation(fields: [dispatchMovementId], references: [id], onDelete: Restrict)
+  receiptLine            TransferReceiptLine?
+
+  @@unique([transferId, productId])
+  @@index([productId])
+  @@map("transfer_lines")
+}
+
+model TransferReceipt {
+  id           String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  transferId   String                @unique @map("transfer_id") @db.Uuid
+  receivedById String                @map("received_by_id") @db.Uuid
+  createdAt    DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  transfer     Transfer              @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  receivedBy   TeamUser              @relation(fields: [receivedById], references: [id], onDelete: Restrict)
+  lines        TransferReceiptLine[]
+
+  @@index([receivedById])
+  @@map("transfer_receipts")
+}
+
+model TransferReceiptLine {
+  id                   String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  transferReceiptId    String          @map("transfer_receipt_id") @db.Uuid
+  transferLineId       String          @unique @map("transfer_line_id") @db.Uuid
+  movementId           String          @unique @map("movement_id") @db.Uuid
+  unitCode             String          @map("unit_code")
+  enteredQuantity      String          @map("entered_quantity")
+  receivedBaseQuantity Decimal         @map("received_base_quantity") @db.Decimal(18, 3)
+  receipt              TransferReceipt @relation(fields: [transferReceiptId], references: [id], onDelete: Restrict)
+  transferLine         TransferLine    @relation(fields: [transferLineId], references: [id], onDelete: Restrict)
+  movement             StockMovement   @relation(fields: [movementId], references: [id], onDelete: Restrict)
+
+  @@index([transferReceiptId])
+  @@map("transfer_receipt_lines")
 }

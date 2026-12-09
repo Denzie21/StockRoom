@@ -66,6 +66,19 @@ router.get("/", requireAuth, async (req, res): Promise<void> => {
         base < 0n || pieces < 0n || ((base === 0n) !== (pieces === 0n)))) {
         return { status: 409 as const, body: { error: "Weight and piece balances require reconciliation" } };
       }
+      const transitResult = await tx.transferLine.aggregate({
+        where: { productId: product.id, transfer: { companyId: user.companyId, receipt: { is: null } } },
+        _sum: { dispatchedBaseQuantity: true },
+      });
+      const transit = toBaseMilli(transitResult._sum.dispatchedBaseQuantity?.toFixed(3) ?? "0", BASE_RATIO);
+      if (product.tracksPieces && transit !== 0n) {
+        return { status: 409 as const, body: { error: "In-transit stock requires dual-tracking reconciliation" } };
+      }
+      const inTransit = {
+        baseQuantity: formatBaseMilli(transit),
+        quantity: pieceDisplay ? "0.000" : formatInUnit(transit, ratio),
+        ...(product.tracksPieces ? { pieceCount: "0" } : {}),
+      };
       let total = 0n;
       let totalPieces = 0n;
       const rows = sites.map(site => {
@@ -84,8 +97,7 @@ router.get("/", requireAuth, async (req, res): Promise<void> => {
           productId: product.id, isActive: product.isActive, baseUnit: product.baseUnit, unitCode: displayUnit,
           sites: rows, totalBaseQuantity: formatBaseMilli(total), totalQuantity: pieceDisplay ? `${totalPieces}.000` : formatInUnit(total, ratio),
           ...(product.tracksPieces ? { totalPieceCount: totalPieces.toString() } : {}),
-          // Unknown until the transfer workflow exists; never fabricate zero.
-          inTransit: null,
+          inTransit,
         },
       };
     }, { isolationLevel: "RepeatableRead", maxWait: 10000, timeout: 10000 });

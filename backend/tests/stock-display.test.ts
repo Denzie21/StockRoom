@@ -35,7 +35,7 @@ interface StockResponse {
   totalBaseQuantity: string;
   totalQuantity: string;
   // Deliberately unavailable until the transfer ledger is implemented.
-  inTransit: null;
+  inTransit: { baseQuantity: string; quantity: string };
 }
 
 test("stock lookup returns exact company-wide balances in selected units", { timeout: 120_000 }, async () => {
@@ -114,7 +114,7 @@ test("stock lookup returns exact company-wide balances in selected units", { tim
     assert.equal(kg.unitCode, "KG");
     assert.equal(kg.totalBaseQuantity, "100.000");
     assert.equal(kg.totalQuantity, "100.000");
-    assert.equal(kg.inTransit, null, "Do not fabricate transit balances before transfer support");
+    assert.deepEqual(kg.inTransit, { baseQuantity: "0.000", quantity: "0.000" }, "No dispatched transfers for this product");
     assert.deepEqual(kg.sites.map(s => s.siteId).sort(), [a.id, b.id, c.id].sort());
     for (const [site, expected] of [[a, "39.875"], [b, "60.125"], [c, "0.000"]] as const) {
       const row = kg.sites.find(s => s.siteId === site.id);

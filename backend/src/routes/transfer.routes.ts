@@ -1,0 +1,158 @@
+import { Router } from "express";
+import { prisma } from "../config/prisma";
+import type { Prisma } from "../generated/prisma/client";
+import { getAuthContext, requireAuth } from "../middleware/auth.middleware";
+import { BASE_RATIO, legacyQuantity } from "../services/ledger-quantity";
+import { formatBaseMilli, toBaseMilli, UnitConversionError } from "../services/unit-conversion";
+
+const router = Router();
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+class TransferError extends Error {
+  constructor(public readonly status: 400 | 403 | 404 | 409, message: string) { super(message); }
+}
+function object(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new TransferError(400, "Invalid transfer data");
+  return value as Record<string, unknown>;
+}
+function identifier(value: unknown, field: string): string {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > 128 || value.includes("\u0000")) throw new TransferError(400, `Invalid ${field}`);
+  return value.trim();
+}
+function uuid(value: unknown): string {
+  const id = identifier(value, "ID").toLowerCase();
+  if (!UUID.test(id)) throw new TransferError(400, "Invalid ID");
+  return id;
+}
+function parseLines(value: unknown, key: "productId" | "transferLineId") {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 50) throw new TransferError(400, "Provide between 1 and 50 lines");
+  const seen = new Set<string>();
+  return value.map((raw: unknown) => {
+    const line = object(raw);
+    const id = uuid(line[key]);
+    if (seen.has(id)) throw new TransferError(400, "Duplicate line");
+    seen.add(id);
+    const quantity = line.quantity;
+    if (typeof quantity !== "string" || !/^\d{1,18}(?:\.\d{1,12})?$/.test(quantity)) throw new TransferError(400, "Quantity must be a positive decimal string");
+    return { id, quantity, unitCode: identifier(line.unitCode, "unit code") };
+  });
+}
+function stockKey(companyId: string, itemId: string, siteId: string) {
+  return JSON.stringify(["stockroom:stock:v1", companyId, itemId, siteId]);
+}
+async function lock(tx: Prisma.TransactionClient, key: string) {
+  await tx.$queryRaw<Array<{ locked: number }>>`
+    SELECT 1::integer AS locked FROM pg_advisory_xact_lock(hashtextextended(${key}::text, 0::bigint))
+  `;
+}
+async function authorize(tx: Prisma.TransactionClient, companyId: string, actorId: string, siteId: string) {
+  const actor = await tx.teamUser.findFirst({ where: {
+    id: actorId, companyId, isActive: true, role: { in: ["ADMINISTRATOR", "YARD_SUPERVISOR"] },
+    siteAccess: { some: { siteId } },
+  }, select: { id: true } });
+  if (!actor) throw new TransferError(403, "Transfer access denied");
+}
+async function appendChecked(tx: Prisma.TransactionClient, companyId: string, itemId: string, siteId: string, actorId: string, delta: bigint) {
+  // Caller holds the same stock lock used by manual movements and receiving.
+  const stock = await tx.stockMovement.aggregate({ where: { companyId, itemId, siteId }, _sum: { quantity: true }, _count: { pieceDelta: true } });
+  if (stock._count.pieceDelta !== 0) throw new TransferError(409, "Dual-tracked history requires reconciliation");
+  const available = toBaseMilli(stock._sum.quantity?.toFixed(3) ?? "0", BASE_RATIO);
+  if (available < 0n || available + delta < 0n) throw new TransferError(409, "Insufficient stock or existing negative balance");
+  const quantity = formatBaseMilli(delta);
+  try { legacyQuantity(quantity); legacyQuantity(formatBaseMilli(available + delta)); }
+  catch (error) {
+    if (error instanceof UnitConversionError || error instanceof RangeError) throw new TransferError(409, "Stock exceeds ledger compatibility range");
+    throw error;
+  }
+  return tx.stockMovement.create({ data: { companyId, itemId, siteId, actorId, quantity, pieceDelta: null } });
+}
+const options = { isolationLevel: "ReadCommitted" as const, maxWait: 10000, timeout: 25000 };
+async function loadTransfer(tx: Prisma.TransactionClient, id: string) {
+  const result = await tx.transfer.findUniqueOrThrow({ where: { id }, include: { receipt: true, lines: { orderBy: { productId: "asc" } } } });
+  return { ...result, status: result.receipt ? "RECEIVED" : "DISPATCHED", lines: result.lines.map(line => ({ ...line,
+    numerator: line.numerator.toString(), denominator: line.denominator.toString(), dispatchedBaseQuantity: line.dispatchedBaseQuantity.toFixed(3),
+  })) };
+}
+function sendError(error: unknown, res: import("express").Response) {
+  if (error instanceof TransferError) { res.status(error.status).json({ error: error.message }); return; }
+  if (error instanceof UnitConversionError) { res.status(400).json({ error: error.message }); return; }
+  if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") { res.status(409).json({ error: "Transfer conflicts with an existing record" }); return; }
+  console.error("Transfer operation failed");
+  res.status(500).json({ error: "Internal server error" });
+}
+
+router.post("/", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const { user } = getAuthContext(res);
+    const input = object(req.body);
+    const sourceCode = identifier(input.sourceSiteId, "source site code");
+    const destinationCode = identifier(input.destinationSiteId, "destination site code");
+    if (sourceCode === destinationCode) throw new TransferError(400, "Sites must differ");
+    const lines = parseLines(input.lines, "productId");
+    const transfer = await prisma.$transaction(async tx => {
+      const sites = await tx.site.findMany({ where: { companyId: user.companyId, isActive: true, code: { in: [sourceCode, destinationCode] } } });
+      const source = sites.find(s => s.code === sourceCode), destination = sites.find(s => s.code === destinationCode);
+      if (!source || !destination) throw new TransferError(404, "Site not found");
+      await authorize(tx, user.companyId, user.id, source.id);
+      const products = await tx.product.findMany({ where: { companyId: user.companyId, isActive: true, id: { in: lines.map(l => l.id) } }, include: { units: true } });
+      const prepared = lines.map(line => {
+        const product = products.find(p => p.id === line.id);
+        if (!product) throw new TransferError(404, "Product not found");
+        if (product.tracksPieces) throw new TransferError(409, "Steel transfers require the dual-tracked transfer workflow");
+        const ratio = line.unitCode === product.baseUnit ? BASE_RATIO : product.units.find(u => u.unitCode === line.unitCode);
+        if (!ratio) throw new TransferError(400, "Unit is not permitted for this product");
+        const delta = toBaseMilli(line.quantity, ratio);
+        if (delta <= 0n) throw new TransferError(400, "Quantity must be positive");
+        return { line, product, ratio, delta, key: stockKey(user.companyId, product.code, source.code) };
+      });
+      for (const key of [...new Set(prepared.map(l => l.key))].sort()) await lock(tx, key);
+      const header = await tx.transfer.create({ data: { companyId: user.companyId, sourceSiteId: source.id, destinationSiteId: destination.id, sourceCode, destinationCode, dispatchedById: user.id } });
+      for (const { line, product, ratio, delta } of prepared) {
+        const movement = await appendChecked(tx, user.companyId, product.code, source.code, user.id, -delta);
+        await tx.transferLine.create({ data: { transferId: header.id, productId: product.id, itemCode: product.code, dispatchMovementId: movement.id,
+          unitCode: line.unitCode, enteredQuantity: line.quantity, baseUnit: product.baseUnit, numerator: ratio.numerator, denominator: ratio.denominator, dispatchedBaseQuantity: formatBaseMilli(delta) } });
+      }
+      return loadTransfer(tx, header.id);
+    }, options);
+    res.status(201).json({ transfer });
+  } catch (error) { sendError(error, res); }
+});
+
+router.post("/:id/receive", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const { user } = getAuthContext(res);
+    const id = uuid(req.params.id);
+    const lines = parseLines(object(req.body).lines, "transferLineId");
+    const transfer = await prisma.$transaction(async tx => {
+      await lock(tx, JSON.stringify(["stockroom:transfer:v1", user.companyId, id]));
+      const header = await tx.transfer.findFirst({ where: { id, companyId: user.companyId }, include: { receipt: true, lines: { include: { product: true } } } });
+      if (!header) throw new TransferError(404, "Transfer not found");
+      const destination = await tx.site.findFirst({ where: { id: header.destinationSiteId, companyId: user.companyId, code: header.destinationCode, isActive: true } });
+      if (!destination) throw new TransferError(409, "Destination site requires reconciliation");
+      await authorize(tx, user.companyId, user.id, destination.id);
+      if (header.receipt) throw new TransferError(409, "Transfer already received");
+      if (lines.length !== header.lines.length) throw new TransferError(409, "All dispatched lines must be received together");
+      const prepared = lines.map(line => {
+        const original = header.lines.find(l => l.id === line.id);
+        if (!original || original.product.companyId !== user.companyId) throw new TransferError(404, "Transfer line not found");
+        // Permit receipt of in-flight discontinued products, but never silently reinterpret their units or codes.
+        if (original.product.tracksPieces || original.product.baseUnit !== original.baseUnit || original.product.code !== original.itemCode) throw new TransferError(409, "Product configuration changed; reconciliation required");
+        const ratio = line.unitCode === original.unitCode ? original : line.unitCode === original.baseUnit ? BASE_RATIO : undefined;
+        if (!ratio) throw new TransferError(400, "Receive using the dispatched unit or base unit");
+        const delta = toBaseMilli(line.quantity, ratio);
+        if (delta <= 0n) throw new TransferError(400, "Quantity must be positive");
+        if (delta !== toBaseMilli(original.dispatchedBaseQuantity.toFixed(3), BASE_RATIO)) throw new TransferError(409, "Received quantity must match dispatch; shortfall workflow pending");
+        return { line, original, delta, key: stockKey(user.companyId, original.itemCode, destination.code) };
+      });
+      for (const key of [...new Set(prepared.map(l => l.key))].sort()) await lock(tx, key);
+      const receipt = await tx.transferReceipt.create({ data: { transferId: id, receivedById: user.id } });
+      for (const { line, original, delta } of prepared) {
+        const movement = await appendChecked(tx, user.companyId, original.itemCode, destination.code, user.id, delta);
+        await tx.transferReceiptLine.create({ data: { transferReceiptId: receipt.id, transferLineId: original.id, movementId: movement.id,
+          unitCode: line.unitCode, enteredQuantity: line.quantity, receivedBaseQuantity: formatBaseMilli(delta) } });
+      }
+      return loadTransfer(tx, id);
+    }, options);
+    res.status(200).json({ transfer });
+  } catch (error) { sendError(error, res); }
+});
+export default router;
