@@ -5,6 +5,7 @@ import type {
 } from "express";
 
 import { prisma } from "../config/prisma";
+import { legacyQuantity } from "../services/ledger-quantity";
 import { getAuthContext } from "../middleware/auth.middleware";
 
 const PAGE_SIZE = 25;
@@ -95,7 +96,7 @@ export async function getInventoryScopes(
       .map((group) => ({
         itemId: group.itemId,
         siteId: group.siteId,
-        quantity: group._sum.quantity ?? 0,
+        quantity: legacyQuantity(group._sum.quantity?.toFixed(3) ?? "0"),
         movementCount: group._count._all,
       }));
 

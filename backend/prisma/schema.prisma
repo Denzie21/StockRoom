@@ -33,10 +33,10 @@ model StockMovement {
 
   companyId String? @map("company_id") @db.Uuid
 
-  itemId   String @map("item_id")
-  siteId   String @map("site_id")
-  quantity Int
-  actorId  String @map("actor_id")
+  itemId   String  @map("item_id")
+  siteId   String  @map("site_id")
+  quantity Decimal @db.Decimal(18, 3)
+  actorId  String  @map("actor_id")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 

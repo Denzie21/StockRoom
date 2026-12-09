@@ -1,5 +1,7 @@
 
 import { prisma } from "../config/prisma";
+import { formatBaseMilli, toBaseMilli } from "../services/unit-conversion";
+import { legacyQuantity, BASE_RATIO } from "../services/ledger-quantity";
 
 import type {
   CreateMovementInput,
@@ -67,16 +69,17 @@ export const movementRepository = {
         _sum: { quantity: true },
       });
 
-      const available = result._sum.quantity ?? 0;
-      const projected = available + data.quantity;
-      if (!Number.isSafeInteger(available) || !Number.isSafeInteger(projected)) {
-        throw new Error("Stock balance outside safe integer range");
-      }
-      if (projected < 0) {
+      // Exact arithmetic in thousandths. No floating-point balance checks.
+      const available = toBaseMilli(result._sum.quantity?.toFixed(3) ?? "0", BASE_RATIO);
+      const projected = available + toBaseMilli(String(data.quantity), BASE_RATIO);
+      if (projected < 0n) {
         throw new InsufficientStockError();
       }
+      // Fail closed if the projected balance cannot be stored or represented
+      // faithfully by the legacy numeric JSON contract.
+      legacyQuantity(formatBaseMilli(projected));
 
-      return tx.stockMovement.create({
+      const movement = await tx.stockMovement.create({
         data: {
           companyId: data.companyId,
           itemId: data.itemId,
@@ -85,6 +88,7 @@ export const movementRepository = {
           actorId: data.actorId,
         },
       });
+      return { ...movement, quantity: legacyQuantity(movement.quantity.toFixed(3)) };
     }, {
       isolationLevel: "ReadCommitted",
       maxWait: 30000,
@@ -93,13 +97,14 @@ export const movementRepository = {
   },
 
   async findById(id: string, companyId: string) {
-    return prisma.stockMovement.findFirst({
+    const movement = await prisma.stockMovement.findFirst({
       where: { id, companyId },
     });
+    return movement ? { ...movement, quantity: legacyQuantity(movement.quantity.toFixed(3)) } : null;
   },
 
   async findAll(scope: StockScope) {
-    return prisma.stockMovement.findMany({
+    const movements = await prisma.stockMovement.findMany({
       where: {
         companyId: scope.companyId,
         itemId: scope.itemId,
@@ -111,6 +116,7 @@ export const movementRepository = {
       ],
       take: 100,
     });
+    return movements.map(movement => ({ ...movement, quantity: legacyQuantity(movement.quantity.toFixed(3)) }));
   },
 
   async getStockOnHand(scope: StockScope) {
@@ -125,6 +131,6 @@ export const movementRepository = {
       },
     });
 
-    return result._sum.quantity ?? 0;
+    return legacyQuantity(result._sum.quantity?.toFixed(3) ?? "0");
   },
 };
