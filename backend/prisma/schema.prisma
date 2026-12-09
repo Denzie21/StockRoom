@@ -33,10 +33,11 @@ model StockMovement {
 
   companyId String? @map("company_id") @db.Uuid
 
-  itemId   String  @map("item_id")
-  siteId   String  @map("site_id")
-  quantity Decimal @db.Decimal(18, 3)
-  actorId  String  @map("actor_id")
+  itemId     String  @map("item_id")
+  siteId     String  @map("site_id")
+  quantity   Decimal @db.Decimal(18, 3)
+  pieceDelta BigInt? @map("piece_delta")
+  actorId    String  @map("actor_id")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
@@ -133,18 +134,19 @@ model UserSite {
 }
 
 model Product {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  companyId String   @map("company_id") @db.Uuid
-  code      String
-  name      String
-  category  String
-  brand     String?
-  grade     String?
-  size      String?
-  hsnCode   String?  @map("hsn_code")
-  baseUnit  String   @map("base_unit")
-  isActive  Boolean  @default(true) @map("is_active")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  code         String
+  name         String
+  category     String
+  brand        String?
+  grade        String?
+  size         String?
+  hsnCode      String?  @map("hsn_code")
+  baseUnit     String   @map("base_unit")
+  tracksPieces Boolean  @default(false) @map("tracks_pieces")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   company Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
   units   ProductUnit[]

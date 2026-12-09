@@ -35,7 +35,7 @@ router.get("/", requireAuth, async (req, res): Promise<void> => {
       },
       select: {
         id: true, code: true, name: true, category: true, brand: true,
-        grade: true, size: true, hsnCode: true, baseUnit: true, isActive: true,
+        grade: true, size: true, hsnCode: true, baseUnit: true, isActive: true, tracksPieces: true,
         units: {
           select: { unitCode: true, numerator: true, denominator: true },
           orderBy: { unitCode: "asc" },

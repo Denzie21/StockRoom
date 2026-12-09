@@ -36,31 +36,66 @@ export interface ProductMovementInput {
   siteId: string;
   quantity: string;
   unitCode: string;
+  pieceDelta?: unknown;
+  measuredWeightKg?: unknown;
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const MAX_PIECES = 9223372036854775807n;
+
+function parsePieceDelta(value: unknown): bigint {
+  if (typeof value !== "string" || !/^-?[0-9]{1,19}$/.test(value)) {
+    throw new ProductMovementError(400, "Piece count must be a signed whole-number string");
+  }
+  const count = BigInt(value);
+  if (count === 0n || count > MAX_PIECES || count < -MAX_PIECES) {
+    throw new ProductMovementError(400, "Piece count must be non-zero and within range");
+  }
+  return count;
+}
 
 // One transaction implementation and lock namespace for both API versions.
 async function appendMovement(data: CreateMovementInput | ProductMovementInput) {
     return prisma.$transaction(async (tx) => {
       let itemId: string;
       let delta: bigint;
+      let pieceDelta: bigint | null = null;
       if ("productId" in data) {
         const product = await tx.product.findFirst({
           where: { id: data.productId, companyId: data.companyId, isActive: true },
-          select: { code: true, baseUnit: true, units: { select: { unitCode: true, numerator: true, denominator: true } } },
+          select: { code: true, baseUnit: true, tracksPieces: true, units: { select: { unitCode: true, numerator: true, denominator: true } } },
         });
         if (!product) throw new ProductMovementError(404, "Product not found");
         itemId = product.code;
-        const ratio = data.unitCode === product.baseUnit ? BASE_RATIO : product.units.find(unit => unit.unitCode === data.unitCode);
-        if (!ratio) throw new ProductMovementError(400, "Unit is not permitted for this product");
+        if (product.tracksPieces) {
+          if (product.baseUnit !== "KG") throw new ProductMovementError(409, "Dual tracking requires KG base unit");
+          pieceDelta = parsePieceDelta(data.pieceDelta);
+        } else if (data.pieceDelta !== undefined || data.measuredWeightKg !== undefined) {
+          throw new ProductMovementError(400, "Piece fields are only permitted for dual-tracked products");
+        }
         try {
-          delta = toBaseMilli(data.quantity, ratio);
+          if (product.tracksPieces && data.unitCode === "PCS") {
+            if (parsePieceDelta(data.quantity) !== pieceDelta || typeof data.measuredWeightKg !== "string") {
+              throw new ProductMovementError(400, "Piece-based movement requires matching piece count and measured weight");
+            }
+            delta = toBaseMilli(data.measuredWeightKg, BASE_RATIO);
+          } else {
+            if (data.measuredWeightKg !== undefined) {
+              throw new ProductMovementError(400, "Measured weight override is only permitted for piece-based movements");
+            }
+            const ratio = data.unitCode === product.baseUnit ? BASE_RATIO : product.units.find(unit => unit.unitCode === data.unitCode);
+            if (!ratio) throw new ProductMovementError(400, "Unit is not permitted for this product");
+            delta = toBaseMilli(data.quantity, ratio);
+          }
         } catch (error) {
           if (error instanceof UnitConversionError) throw new ProductMovementError(400, error.message);
           throw error;
         }
         if (delta === 0n) throw new ProductMovementError(400, "Quantity must be non-zero");
+        if (pieceDelta !== null && (pieceDelta > 0n) !== (delta > 0n)) {
+          throw new ProductMovementError(400, "Weight and piece count must have the same movement direction");
+        }
       } else {
         itemId = data.itemId;
         delta = toBaseMilli(String(data.quantity), BASE_RATIO);
@@ -117,7 +152,8 @@ async function appendMovement(data: CreateMovementInput | ProductMovementInput) 
           itemId,
           siteId: data.siteId,
         },
-        _sum: { quantity: true },
+        _sum: { quantity: true, pieceDelta: true },
+        _count: { _all: true, pieceDelta: true },
       });
 
       // Exact arithmetic in thousandths. No floating-point balance checks.
@@ -125,6 +161,21 @@ async function appendMovement(data: CreateMovementInput | ProductMovementInput) 
       const projected = available + delta;
       if (projected < 0n) {
         throw new InsufficientStockError();
+      }
+      if (pieceDelta !== null) {
+        if (result._count._all !== result._count.pieceDelta) {
+          throw new ProductMovementError(409, "Historical piece counts are incomplete; reconciliation required");
+        }
+        const projectedPieces = (result._sum.pieceDelta ?? 0n) + pieceDelta;
+        if (projectedPieces < 0n) throw new InsufficientStockError();
+        if (projectedPieces > MAX_PIECES) throw new ProductMovementError(409, "Piece balance exceeds supported range");
+        // Full-piece stock cannot retain weight without pieces or vice versa.
+        // Cutting and offcuts will require their own atomic workflow.
+        if ((projectedPieces === 0n) !== (projected === 0n)) {
+          throw new ProductMovementError(409, "Weight and piece balances must be reconciled together");
+        }
+      } else if (result._count.pieceDelta !== 0) {
+        throw new ProductMovementError(409, "Existing piece-tracked history requires dual tracking");
       }
       // Fail closed if the projected balance cannot be stored or represented
       // faithfully by the legacy numeric JSON contract.
@@ -147,6 +198,7 @@ async function appendMovement(data: CreateMovementInput | ProductMovementInput) 
           itemId,
           siteId: data.siteId,
           quantity: exactQuantity,
+          pieceDelta,
           actorId: data.actorId,
         },
       });
@@ -160,19 +212,22 @@ async function appendMovement(data: CreateMovementInput | ProductMovementInput) 
 export const movementRepository = {
   async create(data: CreateMovementInput) {
     const movement = await appendMovement(data);
-    return { ...movement, quantity: legacyQuantity(movement.quantity.toFixed(3)) };
+    const { pieceDelta: _pieceDelta, ...legacy } = movement;
+    return { ...legacy, quantity: legacyQuantity(movement.quantity.toFixed(3)) };
   },
 
   async createProduct(data: ProductMovementInput) {
     const movement = await appendMovement(data);
-    return { ...movement, quantity: movement.quantity.toFixed(3) };
+    return { ...movement, quantity: movement.quantity.toFixed(3), pieceDelta: movement.pieceDelta?.toString() ?? null };
   },
 
   async findById(id: string, companyId: string) {
     const movement = await prisma.stockMovement.findFirst({
       where: { id, companyId },
     });
-    return movement ? { ...movement, quantity: legacyQuantity(movement.quantity.toFixed(3)) } : null;
+    if (!movement) return null;
+    const { pieceDelta: _pieceDelta, ...legacy } = movement;
+    return { ...legacy, quantity: legacyQuantity(movement.quantity.toFixed(3)) };
   },
 
   async findAll(scope: StockScope) {
@@ -188,7 +243,7 @@ export const movementRepository = {
       ],
       take: 100,
     });
-    return movements.map(movement => ({ ...movement, quantity: legacyQuantity(movement.quantity.toFixed(3)) }));
+    return movements.map(({ pieceDelta: _pieceDelta, ...movement }) => ({ ...movement, quantity: legacyQuantity(movement.quantity.toFixed(3)) }));
   },
 
   async getStockOnHand(scope: StockScope) {

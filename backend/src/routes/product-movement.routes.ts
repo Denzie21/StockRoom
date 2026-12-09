@@ -12,7 +12,7 @@ function isIdentifier(value: unknown): value is string {
 router.post("/", requireAuth, async (req, res): Promise<void> => {
   try {
     const { user } = getAuthContext(res);
-    const { productId, siteId, quantity, unitCode } = req.body ?? {};
+    const { productId, siteId, quantity, unitCode, pieceDelta, measuredWeightKg } = req.body ?? {};
     if (typeof productId !== "string" || !UUID_PATTERN.test(productId) ||
         !isIdentifier(siteId) || !isIdentifier(unitCode) ||
         typeof quantity !== "string" || !/^-?\d{1,18}(?:\.\d{1,12})?$/.test(quantity)) {
@@ -27,6 +27,8 @@ router.post("/", requireAuth, async (req, res): Promise<void> => {
       siteId: siteId.trim(),
       quantity,
       unitCode: unitCode.trim(),
+      pieceDelta,
+      measuredWeightKg,
     });
     res.status(201).json({ message: "Stock movement created successfully", movement });
   } catch (error) {
