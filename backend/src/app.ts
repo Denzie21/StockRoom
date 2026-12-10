@@ -17,6 +17,7 @@ import transferRequestRoutes from "./routes/transfer-request.routes";
 import stockCountRoutes from "./routes/stock-count.routes";
 import steelCutRoutes from "./routes/steel-cut.routes";
 import offcutRoutes from "./routes/offcut.routes";
+import { regradeRoutes, stockGradeRoutes } from "./routes/stock-grading.routes";
 
 const app = express();
 
@@ -142,6 +143,8 @@ if (teamApiEnabled) {
   app.use("/api/v1/counts", stockCountRoutes);
   app.use("/api/v1/cuts", steelCutRoutes);
   app.use("/api/v1/offcuts", offcutRoutes);
+  app.use("/api/v1/regrades", regradeRoutes);
+  app.use("/api/v1/stock-grades", stockGradeRoutes);
 }
 
 // ============================================
