@@ -13,6 +13,7 @@ datasource db {
 // ============================================
 
 model Company {
+  receiptCosts          ReceiptCost[]
   stockRegradeApprovals StockRegradeApproval[]
   stockRegradeRequests  StockRegradeRequest[]
   stockRegrades         StockRegrade[]
@@ -73,6 +74,7 @@ model StockMovement {
 // ============================================
 
 model TeamUser {
+  receiptCosts              ReceiptCost[]
   stockRegradeApprovals     StockRegradeApproval[]
   stockRegradeRequests      StockRegradeRequest[]
   stockRegrades             StockRegrade[]
@@ -285,13 +287,14 @@ model Receipt {
 }
 
 model ReceiptLine {
-  pieceCount      BigInt?  @map("piece_count")
-  slipNumber      String?  @map("slip_number")
-  grossKg         Decimal? @map("gross_kg") @db.Decimal(18, 3)
-  tareKg          Decimal? @map("tare_kg") @db.Decimal(18, 3)
-  netKg           Decimal? @map("net_kg") @db.Decimal(18, 3)
-  invoiceWeightKg Decimal? @map("invoice_weight_kg") @db.Decimal(18, 3)
-  varianceFlag    Boolean? @map("variance_flag")
+  receiptCost     ReceiptCost?
+  pieceCount      BigInt?      @map("piece_count")
+  slipNumber      String?      @map("slip_number")
+  grossKg         Decimal?     @map("gross_kg") @db.Decimal(18, 3)
+  tareKg          Decimal?     @map("tare_kg") @db.Decimal(18, 3)
+  netKg           Decimal?     @map("net_kg") @db.Decimal(18, 3)
+  invoiceWeightKg Decimal?     @map("invoice_weight_kg") @db.Decimal(18, 3)
+  varianceFlag    Boolean?     @map("variance_flag")
 
   id                   String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   receiptId            String  @map("receipt_id") @db.Uuid
@@ -687,6 +690,7 @@ model StockRegrade {
   @@unique([companyId, reference])
   @@index([companyId, productId, siteId])
   @@index([createdById])
+  @@index([companyId, createdAt])
   @@map("stock_regrades")
 }
 
@@ -736,4 +740,21 @@ model StockRegradeApproval {
   @@index([companyId])
   @@index([approvedById])
   @@map("stock_regrade_approvals")
+}
+
+model ReceiptCost {
+  id               String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId        String      @map("company_id") @db.Uuid
+  receiptLineId    String      @unique @map("receipt_line_id") @db.Uuid
+  totalCostInr     Decimal     @map("total_cost_inr") @db.Decimal(18, 2)
+  invoiceReference String      @map("invoice_reference")
+  recordedById     String      @map("recorded_by_id") @db.Uuid
+  recordedAt       DateTime    @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  company          Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  receiptLine      ReceiptLine @relation(fields: [receiptLineId], references: [id], onDelete: Restrict)
+  recordedBy       TeamUser    @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@index([companyId])
+  @@index([recordedById])
+  @@map("receipt_costs")
 }
