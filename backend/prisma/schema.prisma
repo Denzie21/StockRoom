@@ -13,6 +13,7 @@ datasource db {
 // ============================================
 
 model Company {
+  offcutRecuts     OffcutRecut[]
   offcutIssuances  OffcutIssuance[]
   steelCuts        SteelCut[]
   stockCounts      StockCount[]
@@ -68,6 +69,7 @@ model StockMovement {
 // ============================================
 
 model TeamUser {
+  offcutRecuts              OffcutRecut[]
   offcutIssuances           OffcutIssuance[]
   steelCuts                 SteelCut[]
   stockCountApprovals       StockCountApproval[]
@@ -540,32 +542,34 @@ model StockCountAdjustment {
 }
 
 model SteelCut {
+  offcutIdentities      OffcutIdentity[]
+  offcutRecuts          OffcutRecut[]
   issuance              OffcutIssuance?
-  remainderStatus       String          @default("PENDING_CLASSIFICATION") @map("remainder_status")
-  minimumUsableLengthMm Int?            @map("minimum_usable_length_mm")
-  id                    String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  companyId             String          @map("company_id") @db.Uuid
-  productId             String          @map("product_id") @db.Uuid
-  siteId                String          @map("site_id") @db.Uuid
-  siteCode              String          @map("site_code")
-  itemCode              String          @map("item_code")
+  remainderStatus       String           @default("PENDING_CLASSIFICATION") @map("remainder_status")
+  minimumUsableLengthMm Int?             @map("minimum_usable_length_mm")
+  id                    String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId             String           @map("company_id") @db.Uuid
+  productId             String           @map("product_id") @db.Uuid
+  siteId                String           @map("site_id") @db.Uuid
+  siteCode              String           @map("site_code")
+  itemCode              String           @map("item_code")
   reference             String
-  createdById           String          @map("created_by_id") @db.Uuid
-  movementId            String          @unique @map("movement_id") @db.Uuid
-  createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  inputLengthMm         Int             @map("input_length_mm")
-  inputWeightKg         Decimal         @map("input_weight_kg") @db.Decimal(18, 3)
-  issuedPieces          Json            @map("issued_pieces")
-  remainderLengthMm     Int             @map("remainder_length_mm")
-  remainderWeightKg     Decimal         @map("remainder_weight_kg") @db.Decimal(18, 3)
-  remainderLocation     String          @map("remainder_location")
-  lossLengthMm          Int             @map("loss_length_mm")
-  lossWeightKg          Decimal         @map("loss_weight_kg") @db.Decimal(18, 3)
-  company               Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  product               Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
-  site                  Site            @relation(fields: [siteId], references: [id], onDelete: Restrict)
-  createdBy             TeamUser        @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  movement              StockMovement   @relation(fields: [movementId], references: [id], onDelete: Restrict)
+  createdById           String           @map("created_by_id") @db.Uuid
+  movementId            String           @unique @map("movement_id") @db.Uuid
+  createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  inputLengthMm         Int              @map("input_length_mm")
+  inputWeightKg         Decimal          @map("input_weight_kg") @db.Decimal(18, 3)
+  issuedPieces          Json             @map("issued_pieces")
+  remainderLengthMm     Int              @map("remainder_length_mm")
+  remainderWeightKg     Decimal          @map("remainder_weight_kg") @db.Decimal(18, 3)
+  remainderLocation     String           @map("remainder_location")
+  lossLengthMm          Int              @map("loss_length_mm")
+  lossWeightKg          Decimal          @map("loss_weight_kg") @db.Decimal(18, 3)
+  company               Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  product               Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
+  site                  Site             @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  createdBy             TeamUser         @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  movement              StockMovement    @relation(fields: [movementId], references: [id], onDelete: Restrict)
 
   @@unique([companyId, reference])
   @@index([companyId, productId, siteId])
@@ -576,20 +580,69 @@ model SteelCut {
 }
 
 model OffcutIssuance {
-  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  companyId  String   @map("company_id") @db.Uuid
-  cutId      String   @unique @map("cut_id") @db.Uuid
+  id         String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId  String       @map("company_id") @db.Uuid
+  cutId      String?      @unique @map("cut_id") @db.Uuid
+  recutId    String?      @unique @map("recut_id") @db.Uuid
   reference  String
   reason     String
-  issuedById String   @map("issued_by_id") @db.Uuid
-  lengthMm   Int      @map("length_mm")
-  weightKg   Decimal  @map("weight_kg") @db.Decimal(18, 3)
-  issuedAt   DateTime @default(now()) @map("issued_at") @db.Timestamptz(3)
-  company    Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  cut        SteelCut @relation(fields: [cutId], references: [id], onDelete: Restrict)
-  issuedBy   TeamUser @relation(fields: [issuedById], references: [id], onDelete: Restrict)
+  issuedById String       @map("issued_by_id") @db.Uuid
+  lengthMm   Int          @map("length_mm")
+  weightKg   Decimal      @map("weight_kg") @db.Decimal(18, 3)
+  issuedAt   DateTime     @default(now()) @map("issued_at") @db.Timestamptz(3)
+  company    Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  cut        SteelCut?    @relation(fields: [cutId], references: [id], onDelete: Restrict)
+  recut      OffcutRecut? @relation(fields: [recutId], references: [id], onDelete: Restrict)
+  issuedBy   TeamUser     @relation(fields: [issuedById], references: [id], onDelete: Restrict)
 
   @@unique([companyId, reference])
   @@index([issuedById])
   @@map("offcut_issuances")
+}
+
+model OffcutIdentity {
+  id          String             @id @db.Uuid
+  rootCutId   String             @map("root_cut_id") @db.Uuid
+  rootCut     SteelCut           @relation(fields: [rootCutId], references: [id], onDelete: Restrict)
+  consumption OffcutConsumption?
+  recut       OffcutRecut?
+
+  @@index([rootCutId])
+  @@map("offcut_identities")
+}
+
+model OffcutConsumption {
+  sourceId String         @id @map("source_id") @db.Uuid
+  kind     String
+  source   OffcutIdentity @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+
+  @@map("offcut_consumptions")
+}
+
+model OffcutRecut {
+  id                    String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId             String          @map("company_id") @db.Uuid
+  rootCutId             String          @map("root_cut_id") @db.Uuid
+  sourceId              String          @unique @map("source_id") @db.Uuid
+  reference             String
+  reason                String
+  recutById             String          @map("recut_by_id") @db.Uuid
+  recutAt               DateTime        @default(now()) @map("recut_at") @db.Timestamptz(3)
+  issuedPieces          Json            @map("issued_pieces")
+  remainderLengthMm     Int             @map("remainder_length_mm")
+  remainderWeightKg     Decimal         @map("remainder_weight_kg") @db.Decimal(18, 3)
+  remainderLocation     String          @map("remainder_location")
+  minimumUsableLengthMm Int             @map("minimum_usable_length_mm")
+  lossLengthMm          Int             @map("loss_length_mm")
+  lossWeightKg          Decimal         @map("loss_weight_kg") @db.Decimal(18, 3)
+  company               Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  rootCut               SteelCut        @relation(fields: [rootCutId], references: [id], onDelete: Restrict)
+  source                OffcutIdentity  @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  recutBy               TeamUser        @relation(fields: [recutById], references: [id], onDelete: Restrict)
+  issuance              OffcutIssuance?
+
+  @@unique([companyId, reference])
+  @@index([rootCutId])
+  @@index([recutById])
+  @@map("offcut_recuts")
 }
