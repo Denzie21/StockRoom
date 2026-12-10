@@ -13,6 +13,7 @@ datasource db {
 // ============================================
 
 model Company {
+  stockCounts      StockCount[]
   transferRequests TransferRequest[]
   id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name             String
@@ -63,6 +64,8 @@ model StockMovement {
 // ============================================
 
 model TeamUser {
+  stockCounts               StockCount[]
+  stockCountSubmissions     StockCountSubmission[]
   transferRequests          TransferRequest[]
   transferShortfallClosures TransferShortfallClosure[]
   id                        String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -122,6 +125,7 @@ enum UserRole {
 }
 
 model Site {
+  stockCounts      StockCount[]
   outgoingRequests TransferRequest[] @relation("RequestSource")
   incomingRequests TransferRequest[] @relation("RequestDestination")
   id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -153,6 +157,7 @@ model UserSite {
 }
 
 model Product {
+  stockCountLines      StockCountLine[]
   transferRequestLines TransferRequestLine[]
   id                   String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   companyId            String                @map("company_id") @db.Uuid
@@ -423,4 +428,73 @@ model TransferRequestLine {
   @@unique([requestId, productId])
   @@index([productId])
   @@map("transfer_request_lines")
+}
+
+model StockCount {
+  id          String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String                @map("company_id") @db.Uuid
+  siteId      String                @map("site_id") @db.Uuid
+  siteCode    String                @map("site_code")
+  scopeType   String                @map("scope_type")
+  scopeLabel  String                @map("scope_label")
+  createdById String                @map("created_by_id") @db.Uuid
+  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  company     Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  site        Site                  @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  createdBy   TeamUser              @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  lines       StockCountLine[]
+  submission  StockCountSubmission?
+
+  @@index([companyId])
+  @@index([siteId])
+  @@index([createdById])
+  @@map("stock_counts")
+}
+
+model StockCountLine {
+  id                    String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  countId               String                    @map("count_id") @db.Uuid
+  productId             String                    @map("product_id") @db.Uuid
+  itemCode              String                    @map("item_code")
+  productName           String                    @map("product_name")
+  baseUnit              String                    @map("base_unit")
+  expectedBaseQuantity  Decimal                   @map("expected_base_quantity") @db.Decimal(18, 3)
+  snapshotMovementCount Int                       @map("snapshot_movement_count")
+  unitSnapshot          Json                      @map("unit_snapshot")
+  count                 StockCount                @relation(fields: [countId], references: [id], onDelete: Restrict)
+  product               Product                   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  submissionLine        StockCountSubmissionLine?
+
+  @@unique([countId, productId])
+  @@index([productId])
+  @@map("stock_count_lines")
+}
+
+model StockCountSubmission {
+  id            String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  countId       String                     @unique @map("count_id") @db.Uuid
+  submittedById String                     @map("submitted_by_id") @db.Uuid
+  createdAt     DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  count         StockCount                 @relation(fields: [countId], references: [id], onDelete: Restrict)
+  submittedBy   TeamUser                   @relation(fields: [submittedById], references: [id], onDelete: Restrict)
+  lines         StockCountSubmissionLine[]
+
+  @@index([submittedById])
+  @@map("stock_count_submissions")
+}
+
+model StockCountSubmissionLine {
+  id                  String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  submissionId        String               @map("submission_id") @db.Uuid
+  countLineId         String               @unique @map("count_line_id") @db.Uuid
+  unitCode            String               @map("unit_code")
+  enteredQuantity     String               @map("entered_quantity")
+  numerator           BigInt
+  denominator         BigInt
+  countedBaseQuantity Decimal              @map("counted_base_quantity") @db.Decimal(18, 3)
+  submission          StockCountSubmission @relation(fields: [submissionId], references: [id], onDelete: Restrict)
+  countLine           StockCountLine       @relation(fields: [countLineId], references: [id], onDelete: Restrict)
+
+  @@index([submissionId])
+  @@map("stock_count_submission_lines")
 }
