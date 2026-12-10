@@ -90,3 +90,78 @@ stockGradeRoutes.get("/", requireAuth, async (req, res): Promise<void> => {
     res.set("Cache-Control", "no-store").json(result);
   } catch(e) { fail(e,res); }
 });
+
+
+export const regradeRequestRoutes = Router();
+const approvalOptions = { isolationLevel: "ReadCommitted" as const, maxWait: 10000, timeout: 25000 };
+function requestResponse<T extends {baseQuantity: {toFixed(n: number): string}; ratioNumerator: bigint; ratioDenominator: bigint; approval: {approvedById: string; regradeId: string; approvedAt: Date} | null}>(row: T) {
+  const { approval, ...rest } = row;
+  return { ...serialize(rest), status: approval ? "APPROVED" : "PENDING_APPROVAL", approvedById: approval?.approvedById ?? null, regradeId: approval?.regradeId ?? null, approvedAt: approval?.approvedAt ?? null };
+}
+regradeRequestRoutes.post("/", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const { user } = getAuthContext(res);
+    const body = req.body ?? {};
+    const productId = id(body.productId), siteCode = field(body.siteId, "site"), unitCode = field(body.unitCode, "unit");
+    const reference = field(body.reference, "reference"), reason = field(body.reason, "reason", 500);
+    const quantity = body.quantity;
+    if (typeof quantity !== "string" || !/^\d{1,18}(?:\.\d{1,12})?$/.test(quantity)) throw new GradeError(400, "Invalid quantity");
+    const toGrade = body.toGrade;
+    if (toGrade !== "SECONDS" && toGrade !== "SCRAP") throw new GradeError(400, "Invalid target grade");
+    const row = await prisma.$transaction(async tx => {
+      const product = await tx.product.findFirst({ where: { id: productId, companyId: user.companyId, isActive: true }, include: { units: true } });
+      const site = await tx.site.findFirst({ where: { code: siteCode, companyId: user.companyId, isActive: true } });
+      if (!product || !site) throw new GradeError(404, "Product or site not found");
+      const actor = await tx.teamUser.findFirst({ where: { id: user.id, companyId: user.companyId, isActive: true, role: { in: ["ADMINISTRATOR", "YARD_SUPERVISOR", "SHOWROOM_MANAGER"] }, siteAccess: { some: { siteId: site.id } } }, select: { id: true } });
+      if (!actor) throw new GradeError(403, "Assigned requester required");
+      if (product.tracksPieces) throw new GradeError(409, "Dual-tracked grading not supported yet");
+      const ratio = unitCode === product.baseUnit ? BASE_RATIO : product.units.find(u => u.unitCode === unitCode);
+      if (!ratio) throw new GradeError(400, "Unit not permitted");
+      const amount = toBaseMilli(quantity, ratio);
+      if (amount <= 0n) throw new GradeError(400, "Quantity must be positive");
+      // The database independently derives threshold flags; caller cost is never trusted.
+      return tx.stockRegradeRequest.create({ data: { companyId: user.companyId, productId, siteId: site.id, itemCode: product.code, siteCode: site.code, requestedById: actor.id, reference, reason, toGrade, unitCode, enteredQuantity: quantity, baseUnit: product.baseUnit, baseQuantity: formatBaseMilli(amount), ratioNumerator: ratio.numerator, ratioDenominator: ratio.denominator, approvalReasons: ["COST_UNVERIFIED"] }, include: { approval: true } });
+    }, approvalOptions);
+    res.set("Cache-Control", "no-store").status(201).json({ request: requestResponse(row) });
+  } catch (e) { fail(e,res); }
+});
+regradeRequestRoutes.get("/:id", requireAuth, async (req,res): Promise<void> => {
+  try {
+    const {user} = getAuthContext(res);
+    const row = await prisma.stockRegradeRequest.findFirst({ where: { id: id(req.params.id), companyId: user.companyId }, include: { approval: true } });
+    if (!row) throw new GradeError(404, "Request not found");
+    res.set("Cache-Control", "no-store").json({ request: requestResponse(row) });
+  } catch(e) { fail(e,res); }
+});
+regradeRequestRoutes.post("/:id/approve", requireAuth, async (req,res): Promise<void> => {
+  try {
+    const {user} = getAuthContext(res);
+    const requestId = id(req.params.id);
+    const result = await prisma.$transaction(async tx => {
+      const row = await tx.stockRegradeRequest.findFirst({ where: { id: requestId, companyId: user.companyId } });
+      if (!row) throw new GradeError(404, "Request not found");
+      const actor = await tx.teamUser.findFirst({ where: { id: user.id, companyId: user.companyId, isActive: true, role: "ADMINISTRATOR", siteAccess: { some: { siteId: row.siteId } } }, select: { id: true } });
+      if (!actor) throw new GradeError(403, "Administrator site access required");
+      const key = JSON.stringify(["stockroom:stock:v1", user.companyId, row.itemCode, row.siteCode]);
+      await tx.$queryRaw<Array<{locked: number}>>`SELECT 1::integer AS locked FROM pg_advisory_xact_lock(hashtextextended(${key}::text, 0::bigint))`;
+      if (await tx.stockRegradeApproval.findUnique({ where: { requestId } })) throw new GradeError(409, "Request already approved");
+      const product = await tx.product.findFirst({ where: { id: row.productId, companyId: user.companyId, isActive: true }, include: { units: true } });
+      const site = await tx.site.findFirst({ where: { id: row.siteId, companyId: user.companyId, isActive: true } });
+      if (!product || !site || product.tracksPieces || product.code !== row.itemCode || product.baseUnit !== row.baseUnit || site.code !== row.siteCode) throw new GradeError(409, "Product or site changed; new request required");
+      const ratio = row.unitCode === product.baseUnit ? BASE_RATIO : product.units.find(u => u.unitCode === row.unitCode);
+      if (!ratio || ratio.numerator !== row.ratioNumerator || ratio.denominator !== row.ratioDenominator) throw new GradeError(409, "Unit conversion changed; new request required");
+      const amount = toBaseMilli(row.baseQuantity.toFixed(3), BASE_RATIO);
+      const balance = await tx.stockMovement.aggregate({ where: { companyId: user.companyId, itemId: row.itemCode, siteId: row.siteCode }, _sum: { quantity: true }, _count: { pieceDelta: true } });
+      if (balance._count.pieceDelta !== 0) throw new GradeError(409, "Piece history requires reconciliation");
+      const available = toBaseMilli(balance._sum.quantity?.toFixed(3) ?? "0", BASE_RATIO);
+      if (available < amount) throw new GradeError(409, "Insufficient good stock");
+      const deduction = formatBaseMilli(-amount);
+      try { legacyQuantity(deduction); legacyQuantity(formatBaseMilli(available - amount)); } catch { throw new GradeError(409, "Ledger compatibility range exceeded"); }
+      const movement = await tx.stockMovement.create({ data: { companyId: user.companyId, itemId: row.itemCode, siteId: row.siteCode, actorId: actor.id, quantity: deduction, pieceDelta: null } });
+      const regrade = await tx.stockRegrade.create({ data: { companyId: user.companyId, productId: row.productId, siteId: row.siteId, itemCode: row.itemCode, siteCode: row.siteCode, createdById: actor.id, movementId: movement.id, reference: row.reference, reason: row.reason, toGrade: row.toGrade, unitCode: row.unitCode, enteredQuantity: row.enteredQuantity, baseUnit: row.baseUnit, baseQuantity: row.baseQuantity, ratioNumerator: row.ratioNumerator, ratioDenominator: row.ratioDenominator } });
+      const approval = await tx.stockRegradeApproval.create({ data: { requestId, companyId: user.companyId, approvedById: actor.id, regradeId: regrade.id } });
+      return requestResponse({ ...row, approval });
+    }, approvalOptions);
+    res.set("Cache-Control", "no-store").status(200).json({ request: result });
+  } catch(e) { fail(e,res); }
+});

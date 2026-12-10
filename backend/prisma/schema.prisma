@@ -13,14 +13,16 @@ datasource db {
 // ============================================
 
 model Company {
-  stockRegrades    StockRegrade[]
-  offcutRecuts     OffcutRecut[]
-  offcutIssuances  OffcutIssuance[]
-  steelCuts        SteelCut[]
-  stockCounts      StockCount[]
-  transferRequests TransferRequest[]
-  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name             String
+  stockRegradeApprovals StockRegradeApproval[]
+  stockRegradeRequests  StockRegradeRequest[]
+  stockRegrades         StockRegrade[]
+  offcutRecuts          OffcutRecut[]
+  offcutIssuances       OffcutIssuance[]
+  steelCuts             SteelCut[]
+  stockCounts           StockCount[]
+  transferRequests      TransferRequest[]
+  id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                  String
 
   users     TeamUser[]
   movements StockMovement[]
@@ -71,6 +73,8 @@ model StockMovement {
 // ============================================
 
 model TeamUser {
+  stockRegradeApprovals     StockRegradeApproval[]
+  stockRegradeRequests      StockRegradeRequest[]
   stockRegrades             StockRegrade[]
   offcutRecuts              OffcutRecut[]
   offcutIssuances           OffcutIssuance[]
@@ -137,16 +141,17 @@ enum UserRole {
 }
 
 model Site {
-  stockRegrades    StockRegrade[]
-  steelCuts        SteelCut[]
-  stockCounts      StockCount[]
-  outgoingRequests TransferRequest[] @relation("RequestSource")
-  incomingRequests TransferRequest[] @relation("RequestDestination")
-  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  companyId        String            @map("company_id") @db.Uuid
-  code             String
-  name             String
-  isActive         Boolean           @default(true) @map("is_active")
+  stockRegradeRequests StockRegradeRequest[]
+  stockRegrades        StockRegrade[]
+  steelCuts            SteelCut[]
+  stockCounts          StockCount[]
+  outgoingRequests     TransferRequest[]     @relation("RequestSource")
+  incomingRequests     TransferRequest[]     @relation("RequestDestination")
+  id                   String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId            String                @map("company_id") @db.Uuid
+  code                 String
+  name                 String
+  isActive             Boolean               @default(true) @map("is_active")
 
   company           Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
   users             UserSite[]
@@ -171,6 +176,7 @@ model UserSite {
 }
 
 model Product {
+  stockRegradeRequests StockRegradeRequest[]
   stockRegrades        StockRegrade[]
   steelCuts            SteelCut[]
   stockCountLines      StockCountLine[]
@@ -653,32 +659,81 @@ model OffcutRecut {
 }
 
 model StockRegrade {
-  id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  companyId        String        @map("company_id") @db.Uuid
-  productId        String        @map("product_id") @db.Uuid
-  siteId           String        @map("site_id") @db.Uuid
-  itemCode         String        @map("item_code")
-  siteCode         String        @map("site_code")
-  createdById      String        @map("created_by_id") @db.Uuid
-  movementId       String        @unique @map("movement_id") @db.Uuid
+  approval         StockRegradeApproval?
+  id               String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId        String                @map("company_id") @db.Uuid
+  productId        String                @map("product_id") @db.Uuid
+  siteId           String                @map("site_id") @db.Uuid
+  itemCode         String                @map("item_code")
+  siteCode         String                @map("site_code")
+  createdById      String                @map("created_by_id") @db.Uuid
+  movementId       String                @unique @map("movement_id") @db.Uuid
   reference        String
   reason           String
-  toGrade          String        @map("to_grade")
-  unitCode         String        @map("unit_code")
-  enteredQuantity  String        @map("entered_quantity")
-  baseUnit         String        @map("base_unit")
-  baseQuantity     Decimal       @map("base_quantity") @db.Decimal(18, 3)
-  ratioNumerator   BigInt        @map("ratio_numerator")
-  ratioDenominator BigInt        @map("ratio_denominator")
-  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  company          Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  product          Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
-  site             Site          @relation(fields: [siteId], references: [id], onDelete: Restrict)
-  createdBy        TeamUser      @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  movement         StockMovement @relation(fields: [movementId], references: [id], onDelete: Restrict)
+  toGrade          String                @map("to_grade")
+  unitCode         String                @map("unit_code")
+  enteredQuantity  String                @map("entered_quantity")
+  baseUnit         String                @map("base_unit")
+  baseQuantity     Decimal               @map("base_quantity") @db.Decimal(18, 3)
+  ratioNumerator   BigInt                @map("ratio_numerator")
+  ratioDenominator BigInt                @map("ratio_denominator")
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  company          Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  product          Product               @relation(fields: [productId], references: [id], onDelete: Restrict)
+  site             Site                  @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  createdBy        TeamUser              @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  movement         StockMovement         @relation(fields: [movementId], references: [id], onDelete: Restrict)
 
   @@unique([companyId, reference])
   @@index([companyId, productId, siteId])
   @@index([createdById])
   @@map("stock_regrades")
+}
+
+model StockRegradeRequest {
+  id               String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId        String                @map("company_id") @db.Uuid
+  productId        String                @map("product_id") @db.Uuid
+  siteId           String                @map("site_id") @db.Uuid
+  itemCode         String                @map("item_code")
+  siteCode         String                @map("site_code")
+  requestedById    String                @map("requested_by_id") @db.Uuid
+  reference        String
+  reason           String
+  toGrade          String                @map("to_grade")
+  unitCode         String                @map("unit_code")
+  enteredQuantity  String                @map("entered_quantity")
+  baseUnit         String                @map("base_unit")
+  baseQuantity     Decimal               @map("base_quantity") @db.Decimal(18, 3)
+  ratioNumerator   BigInt                @map("ratio_numerator")
+  ratioDenominator BigInt                @map("ratio_denominator")
+  approvalReasons  String[]              @map("approval_reasons")
+  requestedAt      DateTime              @default(now()) @map("requested_at") @db.Timestamptz(3)
+  company          Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  product          Product               @relation(fields: [productId], references: [id], onDelete: Restrict)
+  site             Site                  @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  requestedBy      TeamUser              @relation(fields: [requestedById], references: [id], onDelete: Restrict)
+  approval         StockRegradeApproval?
+
+  @@unique([companyId, reference])
+  @@index([companyId, productId, siteId])
+  @@index([requestedById])
+  @@map("stock_regrade_requests")
+}
+
+model StockRegradeApproval {
+  id           String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId    String              @map("company_id") @db.Uuid
+  requestId    String              @unique @map("request_id") @db.Uuid
+  regradeId    String              @unique @map("regrade_id") @db.Uuid
+  approvedById String              @map("approved_by_id") @db.Uuid
+  approvedAt   DateTime            @default(now()) @map("approved_at") @db.Timestamptz(3)
+  company      Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  request      StockRegradeRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  regrade      StockRegrade        @relation(fields: [regradeId], references: [id], onDelete: Restrict)
+  approvedBy   TeamUser            @relation(fields: [approvedById], references: [id], onDelete: Restrict)
+
+  @@index([companyId])
+  @@index([approvedById])
+  @@map("stock_regrade_approvals")
 }
