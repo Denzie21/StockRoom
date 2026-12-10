@@ -13,6 +13,7 @@ datasource db {
 // ============================================
 
 model Company {
+  steelCuts        SteelCut[]
   stockCounts      StockCount[]
   transferRequests TransferRequest[]
   id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -35,6 +36,7 @@ model Company {
 // ============================================
 
 model StockMovement {
+  steelCut             SteelCut?
   stockCountAdjustment StockCountAdjustment?
   id                   String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
 
@@ -65,6 +67,7 @@ model StockMovement {
 // ============================================
 
 model TeamUser {
+  steelCuts                 SteelCut[]
   stockCountApprovals       StockCountApproval[]
   stockCounts               StockCount[]
   stockCountSubmissions     StockCountSubmission[]
@@ -127,6 +130,7 @@ enum UserRole {
 }
 
 model Site {
+  steelCuts        SteelCut[]
   stockCounts      StockCount[]
   outgoingRequests TransferRequest[] @relation("RequestSource")
   incomingRequests TransferRequest[] @relation("RequestDestination")
@@ -159,6 +163,7 @@ model UserSite {
 }
 
 model Product {
+  steelCuts            SteelCut[]
   stockCountLines      StockCountLine[]
   transferRequestLines TransferRequestLine[]
   id                   String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -530,4 +535,37 @@ model StockCountAdjustment {
 
   @@index([approvalId])
   @@map("stock_count_adjustments")
+}
+
+model SteelCut {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String        @map("company_id") @db.Uuid
+  productId         String        @map("product_id") @db.Uuid
+  siteId            String        @map("site_id") @db.Uuid
+  siteCode          String        @map("site_code")
+  itemCode          String        @map("item_code")
+  reference         String
+  createdById       String        @map("created_by_id") @db.Uuid
+  movementId        String        @unique @map("movement_id") @db.Uuid
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  inputLengthMm     Int           @map("input_length_mm")
+  inputWeightKg     Decimal       @map("input_weight_kg") @db.Decimal(18, 3)
+  issuedPieces      Json          @map("issued_pieces")
+  remainderLengthMm Int           @map("remainder_length_mm")
+  remainderWeightKg Decimal       @map("remainder_weight_kg") @db.Decimal(18, 3)
+  remainderLocation String        @map("remainder_location")
+  lossLengthMm      Int           @map("loss_length_mm")
+  lossWeightKg      Decimal       @map("loss_weight_kg") @db.Decimal(18, 3)
+  company           Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  product           Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  site              Site          @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  createdBy         TeamUser      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  movement          StockMovement @relation(fields: [movementId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, reference])
+  @@index([companyId, productId, siteId])
+  @@index([productId])
+  @@index([siteId])
+  @@index([createdById])
+  @@map("steel_cuts")
 }
