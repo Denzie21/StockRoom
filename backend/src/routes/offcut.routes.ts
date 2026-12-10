@@ -27,14 +27,14 @@ function integer(value: unknown, fallback: number, min: number, max: number, fie
 const selection = {
   id: true, companyId: true, productId: true, siteId: true, siteCode: true,
   itemCode: true, reference: true, createdAt: true, remainderLengthMm: true,
-  remainderWeightKg: true, remainderLocation: true,
+  remainderWeightKg: true, remainderLocation: true, remainderStatus: true, minimumUsableLengthMm: true,
 } satisfies Prisma.SteelCutSelect;
 type OffcutRow = Prisma.SteelCutGetPayload<{ select: typeof selection }>;
 function serialize(row: OffcutRow) {
   return { id: row.id, cutId: row.id, companyId: row.companyId, productId: row.productId,
     siteId: row.siteId, siteCode: row.siteCode, itemCode: row.itemCode, reference: row.reference,
     createdAt: row.createdAt, lengthMm: row.remainderLengthMm, weightKg: row.remainderWeightKg.toFixed(3),
-    location: row.remainderLocation, status: "PENDING_CLASSIFICATION" as const };
+    location: row.remainderLocation, status: row.remainderStatus, minimumUsableLengthMm: row.minimumUsableLengthMm };
 }
 function scope(companyId: string): Prisma.SteelCutWhereInput {
   // Keep historical records, including inactive products/sites, but never cross tenants.
@@ -53,6 +53,9 @@ router.get("/", requireAuth, async (req, res): Promise<void> => {
     const siteCode = optionalText(req.query.siteId, "site code");
     const location = optionalText(req.query.location, "location");
     const minimum = integer(req.query.minLengthMm, 1, 1, 2147483647, "minimum length");
+    const status = req.query.status;
+    if (status !== undefined && status !== "USABLE" && status !== "SCRAP" && status !== "PENDING_CLASSIFICATION") throw new OffcutError(400, "Invalid classification status");
+    const classification: Prisma.SteelCutWhereInput = status === undefined ? { remainderStatus: { in: ["USABLE", "PENDING_CLASSIFICATION"] } } : { remainderStatus: status };
     const limit = integer(req.query.limit, 100, 1, 200, "limit");
     const offset = integer(req.query.offset, 0, 0, 1000000, "offset");
     const result = await prisma.$transaction(async tx => {
@@ -60,7 +63,7 @@ router.get("/", requireAuth, async (req, res): Promise<void> => {
       if (!product) throw new OffcutError(404, "Product not found");
       const site = siteCode === undefined ? undefined : await tx.site.findFirst({ where: { code: siteCode, companyId: user.companyId }, select: { id: true } });
       if (siteCode !== undefined && !site) throw new OffcutError(404, "Site not found");
-      const rows = await tx.steelCut.findMany({ where: { ...scope(user.companyId), productId,
+      const rows = await tx.steelCut.findMany({ where: { ...scope(user.companyId), ...classification, productId,
         remainderLengthMm: { gte: minimum }, ...(site ? { siteId: site.id } : {}),
         ...(location !== undefined ? { remainderLocation: location } : {}) },
         select: selection, orderBy: [{ remainderLengthMm: "asc" }, { id: "asc" }], skip: offset, take: limit + 1 });
