@@ -74,7 +74,7 @@ function cutoff(value: unknown): Date {
   if (!Number.isFinite(d.getTime()) || d.toISOString() !== value) throw new CostError(400, "Invalid asOf timestamp");
   return d;
 }
-type ReportRow = {productId: string; itemCode: string; productName: string; siteId: string; category: string; baseUnit: string; toGrade: string; baseQuantity: string; acquisitionCostInr: string | null; carryingValueInr: string | null; valuationStatus: string};
+type ReportRow = {sourceKind: "ORDINARY_REGRADE" | "STEEL_REGRADE" | "SCRAP_OFFCUT"; pieceCount: string | null; offcutCount: string | null; productId: string; itemCode: string; productName: string; siteId: string; category: string; baseUnit: string; toGrade: string; baseQuantity: string; acquisitionCostInr: string | null; carryingValueInr: string | null; valuationStatus: string};
 damagedStockRoutes.get("/", requireAuth, async (req,res): Promise<void> => {
   try {
     const { user } = getAuthContext(res);
@@ -83,12 +83,15 @@ damagedStockRoutes.get("/", requireAuth, async (req,res): Promise<void> => {
     const asOf = cutoff(req.query.asOf);
     const result = await prisma.$transaction(async tx => {
       if (siteCode !== null && !await tx.site.findFirst({ where: { companyId: user.companyId, code: siteCode }, select: { id: true } })) throw new CostError(404, "Site not found");
-      // Aggregate immutable regrades, using current catalog names/categories until category snapshots exist.
+      // Aggregate three disjoint sources using current catalog names/categories.
+      // Only USABLE offcuts may be issued or recut. Immutable SCRAP remainders are never consumed.
+      // The material view includes roots and descendants, with each remainder's original creation timestamp.
       // Only allocations recorded at or before the cutoff contribute to valuation.
       const rows = await tx.$queryRaw<ReportRow[]>`
         SELECT r.product_id::text AS "productId", r.item_code AS "itemCode", p.name AS "productName",
                r.site_code AS "siteId", p.category AS category, r.base_unit AS "baseUnit",
                r.to_grade AS "toGrade", SUM(r.base_quantity)::text AS "baseQuantity",
+               'ORDINARY_REGRADE'::text AS "sourceKind", NULL::text AS "pieceCount", NULL::text AS "offcutCount",
                CASE WHEN COUNT(a.id)=COUNT(*) THEN SUM(v.cost)::numeric(30,2)::text ELSE NULL END AS "acquisitionCostInr",
                CASE WHEN r.to_grade='SCRAP' THEN '0.00'
                     WHEN COUNT(a.id)=COUNT(*) THEN SUM(round(v.cost / 2, 2))::numeric(30,2)::text ELSE NULL END AS "carryingValueInr",
@@ -104,7 +107,33 @@ damagedStockRoutes.get("/", requireAuth, async (req,res): Promise<void> => {
            AND (${siteCode}::text IS NULL OR r.site_code=${siteCode}::text)
            AND (${category}::text IS NULL OR p.category=${category}::text)
          GROUP BY r.product_id,r.item_code,p.name,r.site_code,p.category,r.base_unit,r.to_grade
-         ORDER BY r.site_code,p.category,r.item_code,r.product_id,r.base_unit,r.to_grade
+        UNION ALL
+        SELECT r.product_id::text, r.item_code, p.name, r.site_code, p.category, r.base_unit,
+               r.to_grade, SUM(r.base_quantity)::text,
+               'STEEL_REGRADE'::text, SUM(r.piece_count)::text, NULL::text,
+               NULL::text, CASE WHEN r.to_grade='SCRAP' THEN '0.00' ELSE NULL END,
+               CASE WHEN r.to_grade='SCRAP' THEN 'SCRAP_ZERO' ELSE 'UNALLOCATED' END
+          FROM steel_stock_regrades r
+          JOIN products p ON p.id=r.product_id AND p.company_id=r.company_id
+          JOIN sites s ON s.id=r.site_id AND s.company_id=r.company_id
+         WHERE r.company_id=${user.companyId}::uuid AND r.created_at <= ${asOf}::timestamptz
+           AND (${siteCode}::text IS NULL OR r.site_code=${siteCode}::text)
+           AND (${category}::text IS NULL OR p.category=${category}::text)
+         GROUP BY r.product_id,r.item_code,p.name,r.site_code,p.category,r.base_unit,r.to_grade
+        UNION ALL
+        SELECT m.product_id::text, m.item_code, p.name, m.site_code, p.category, 'KG'::text,
+               'SCRAP'::text, SUM(m.weight_kg)::text,
+               'SCRAP_OFFCUT'::text, NULL::text, COUNT(*)::text,
+               NULL::text, '0.00'::text, 'SCRAP_ZERO'::text
+          FROM offcut_material m
+          JOIN products p ON p.id=m.product_id AND p.company_id=m.company_id
+          JOIN sites s ON s.id=m.site_id AND s.company_id=m.company_id
+         WHERE m.company_id=${user.companyId}::uuid AND m.created_at <= ${asOf}::timestamptz
+           AND m.status='SCRAP' AND m.length_mm>0 AND m.weight_kg>0
+           AND (${siteCode}::text IS NULL OR m.site_code=${siteCode}::text)
+           AND (${category}::text IS NULL OR p.category=${category}::text)
+         GROUP BY m.product_id,m.item_code,p.name,m.site_code,p.category
+         ORDER BY "siteId",category,"itemCode","productId","baseUnit","toGrade","sourceKind"
          LIMIT 10001`;
       if (rows.length > 10000) throw new CostError(409, "Report too large; narrow site or category filter");
       return rows;
