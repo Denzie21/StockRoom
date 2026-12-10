@@ -73,6 +73,32 @@ router.get("/", requireAuth, async (req, res): Promise<void> => {
     res.set("Cache-Control", "no-store").status(200).json(result);
   } catch (error) { sendError(error, res); }
 });
+router.get("/recommendations", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const { user } = getAuthContext(res);
+    const productId = uuid(req.query.productId);
+    const siteCode = optionalText(req.query.siteId, "site code");
+    if (siteCode === undefined || req.query.requiredLengthMm === undefined) {
+      throw new OffcutError(400, "Site and required length are required");
+    }
+    const requiredLengthMm = integer(req.query.requiredLengthMm, 0, 1, 2147483647, "required length");
+    const limit = integer(req.query.limit, 5, 1, 20, "limit");
+    const result = await prisma.$transaction(async tx => {
+      const product = await tx.product.findFirst({ where: { id: productId, companyId: user.companyId, isActive: true }, select: { id: true } });
+      if (!product) throw new OffcutError(404, "Product not found");
+      const site = await tx.site.findFirst({ where: { code: siteCode, companyId: user.companyId, isActive: true }, select: { id: true } });
+      if (!site) throw new OffcutError(404, "Site not found");
+      const rows = await tx.steelCut.findMany({
+        where: { ...scope(user.companyId), productId: product.id, siteId: site.id,
+          remainderStatus: "USABLE", remainderLengthMm: { gte: requiredLengthMm } },
+        select: selection, orderBy: [{ remainderLengthMm: "asc" }, { id: "asc" }], take: limit,
+      });
+      const recommendations = rows.map(row => ({ ...serialize(row), excessLengthMm: row.remainderLengthMm - requiredLengthMm }));
+      return { requiredLengthMm, recommendedOffcutId: recommendations[0]?.id ?? null, recommendations };
+    }, options);
+    res.set("Cache-Control", "no-store").status(200).json(result);
+  } catch (error) { sendError(error, res); }
+});
 router.get("/:id", requireAuth, async (req, res): Promise<void> => {
   try {
     const { user } = getAuthContext(res);
