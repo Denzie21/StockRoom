@@ -2,7 +2,7 @@ import { Router } from "express";
 import { prisma } from "../config/prisma";
 import type { Prisma } from "../generated/prisma/client";
 import { getAuthContext, requireAuth } from "../middleware/auth.middleware";
-import { BASE_RATIO } from "../services/ledger-quantity";
+import { BASE_RATIO, legacyQuantity } from "../services/ledger-quantity";
 import { formatBaseMilli, toBaseMilli, UnitConversionError } from "../services/unit-conversion";
 
 const router = Router();
@@ -55,13 +55,14 @@ async function lockCount(tx: Prisma.TransactionClient, companyId: string, id: st
 async function blindCount(tx: Prisma.TransactionClient, id: string, companyId: string) {
   const count = await tx.stockCount.findFirst({ where: { id, companyId }, select: {
     id: true, companyId: true, siteId: true, siteCode: true, scopeType: true, scopeLabel: true, createdById: true, createdAt: true,
+    approval: { select: { id: true } },
     submission: { select: { id: true, submittedById: true, createdAt: true } },
     lines: { orderBy: { productId: "asc" }, select: { id: true, productId: true, itemCode: true, productName: true, baseUnit: true, unitSnapshot: true,
       submissionLine: { select: { enteredQuantity: true, unitCode: true, countedBaseQuantity: true } } } },
   } });
   if (!count) throw new CountError(404, "Count not found");
   return { id: count.id, companyId: count.companyId, siteId: count.siteId, siteCode: count.siteCode, scopeType: count.scopeType,
-    scopeLabel: count.scopeLabel, createdById: count.createdById, createdAt: count.createdAt, status: count.submission ? "SUBMITTED" : "OPEN",
+    scopeLabel: count.scopeLabel, createdById: count.createdById, createdAt: count.createdAt, status: count.approval ? "APPROVED" : count.submission ? "SUBMITTED" : "OPEN",
     submission: count.submission, lines: count.lines.map(line => ({ id: line.id, productId: line.productId, itemCode: line.itemCode,
       productName: line.productName, baseUnit: line.baseUnit, units: line.unitSnapshot,
       enteredQuantity: line.submissionLine?.enteredQuantity ?? null, unitCode: line.submissionLine?.unitCode ?? null,
@@ -153,4 +154,99 @@ router.post("/:id/submit", requireAuth, async (req, res): Promise<void> => {
     res.status(200).json({ count });
   } catch (error) { sendError(error, res); }
 });
+const REASONS = new Set(["BREAKAGE", "CUTTING_WASTAGE", "MISCOUNT", "FOUND", "SAMPLE", "THEFT_SUSPECTED", "OTHER"]);
+function parseReasons(value: unknown) {
+  if (!Array.isArray(value) || value.length > 50) throw new CountError(400, "Provide adjustment reasons for changed lines");
+  const result = new Map<string, { reasonCode: string; note: string | null }>();
+  for (const raw of value) {
+    const entry = record(raw);
+    const id = uuid(entry.countLineId);
+    if (result.has(id)) throw new CountError(400, "Duplicate adjustment line");
+    const reasonCode = text(entry.reasonCode, "adjustment reason");
+    if (!REASONS.has(reasonCode)) throw new CountError(400, "Invalid adjustment reason");
+    const note = entry.note === undefined ? null : text(entry.note, "adjustment note", 500);
+    if (reasonCode === "OTHER" && !note) throw new CountError(400, "Other requires an explanation");
+    result.set(id, { reasonCode, note });
+  }
+  return result;
+}
+function needsAdmin(expected: bigint, delta: bigint) {
+  return delta !== 0n && (expected === 0n || (delta < 0n ? -delta : delta) * 200n > expected);
+}
+async function reviewContext(tx: Prisma.TransactionClient, companyId: string, actorId: string, id: string) {
+  const header = await tx.stockCount.findFirst({ where: { id, companyId }, include: {
+    approval: true, submission: true, lines: { orderBy: { productId: "asc" }, include: { product: true, submissionLine: true, adjustment: true } },
+  } });
+  if (!header) throw new CountError(404, "Count not found");
+  const site = await tx.site.findFirst({ where: { id: header.siteId, companyId, code: header.siteCode, isActive: true }, select: { id: true } });
+  if (!site) throw new CountError(409, "Count site requires reconciliation");
+  const actor = await tx.teamUser.findFirst({ where: { id: actorId, companyId, isActive: true,
+    role: { in: ["ADMINISTRATOR", "YARD_SUPERVISOR", "SHOWROOM_MANAGER"] }, siteAccess: { some: { siteId: site.id } } }, select: { id: true, role: true } });
+  if (!actor) throw new CountError(403, "Count review access denied");
+  if (!header.submission) throw new CountError(409, "Count not submitted");
+  const lines = header.lines.map(line => {
+    if (!line.submissionLine || line.submissionLine.submissionId !== header.submission!.id || line.product.companyId !== companyId) throw new CountError(409, "Count history requires reconciliation");
+    const expected = toBaseMilli(line.expectedBaseQuantity.toFixed(3), BASE_RATIO);
+    const counted = toBaseMilli(line.submissionLine.countedBaseQuantity.toFixed(3), BASE_RATIO);
+    if (expected < 0n || counted < 0n) throw new CountError(409, "Count history requires reconciliation");
+    const delta = counted - expected;
+    return { line, expected, counted, delta, requiresAdministrator: needsAdmin(expected, delta) };
+  });
+  return { header, actor, lines };
+}
+router.get("/:id/review", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const { user } = getAuthContext(res);
+    const id = uuid(req.params.id);
+    const count = await prisma.$transaction(async tx => {
+      const { header, lines } = await reviewContext(tx, user.companyId, user.id, id);
+      const blind = await blindCount(tx, id, user.companyId);
+      return { ...blind, approval: header.approval, lines: blind.lines.map(line => {
+        const entry = lines.find(item => item.line.id === line.id)!;
+        return { ...line, expectedBaseQuantity: formatBaseMilli(entry.expected), varianceBaseQuantity: formatBaseMilli(entry.delta),
+          requiresAdministrator: entry.requiresAdministrator, adjustmentMovementId: entry.line.adjustment?.movementId ?? null,
+          reasonCode: entry.line.adjustment?.reasonCode ?? null, note: entry.line.adjustment?.note ?? null };
+      }) };
+    }, snapshotOptions);
+    res.status(200).json({ count });
+  } catch (error) { sendError(error, res); }
+});
+router.post("/:id/approve", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const { user } = getAuthContext(res);
+    const id = uuid(req.params.id);
+    const reasons = parseReasons(record(req.body).lines);
+    const count = await prisma.$transaction(async tx => {
+      await lockCount(tx, user.companyId, id);
+      const { header, actor, lines } = await reviewContext(tx, user.companyId, user.id, id);
+      if (header.approval) throw new CountError(409, "Count already approved");
+      if (actor.role !== "ADMINISTRATOR" && lines.some(line => line.requiresAdministrator)) throw new CountError(403, "Administrator approval required");
+      const changed = lines.filter(line => line.delta !== 0n);
+      if (reasons.size !== changed.length || changed.some(entry => !reasons.has(entry.line.id))) throw new CountError(400, "Provide one reason for every changed line only");
+      // Same company/product/site lock namespace as receipts, transfers and manual movements.
+      const keys = lines.map(({ line }) => JSON.stringify(["stockroom:stock:v1", user.companyId, line.itemCode, header.siteCode]));
+      for (const key of [...new Set(keys)].sort()) {
+        await tx.$queryRaw<Array<{ locked: number }>>`SELECT 1::integer AS locked FROM pg_advisory_xact_lock(hashtextextended(${key}::text, 0::bigint))`;
+      }
+      // ReadCommitted sees writes committed before obtaining the locks, including net-zero activity.
+      for (const { line, expected, counted, delta } of lines) {
+        if (!line.product.isActive || line.product.tracksPieces || line.product.code !== line.itemCode || line.product.baseUnit !== line.baseUnit) throw new CountError(409, "Product configuration changed; recount required");
+        const stock = await tx.stockMovement.aggregate({ where: { companyId: user.companyId, itemId: line.itemCode, siteId: header.siteCode }, _sum: { quantity: true }, _count: { _all: true, pieceDelta: true } });
+        if (stock._count.pieceDelta !== 0 || stock._count._all !== line.snapshotMovementCount || toBaseMilli(stock._sum.quantity?.toFixed(3) ?? "0", BASE_RATIO) !== expected) throw new CountError(409, "Count snapshot is stale; recount required");
+        try { legacyQuantity(formatBaseMilli(counted)); if (delta !== 0n) legacyQuantity(formatBaseMilli(delta)); }
+        catch (error) { if (error instanceof UnitConversionError || error instanceof RangeError) throw new CountError(409, "Adjustment exceeds ledger compatibility range"); throw error; }
+      }
+      const approval = await tx.stockCountApproval.create({ data: { countId: id, approvedById: actor.id } });
+      for (const { line, delta } of changed) {
+        const reason = reasons.get(line.id)!;
+        const quantity = formatBaseMilli(delta);
+        const movement = await tx.stockMovement.create({ data: { companyId: user.companyId, itemId: line.itemCode, siteId: header.siteCode, actorId: actor.id, quantity, pieceDelta: null } });
+        await tx.stockCountAdjustment.create({ data: { approvalId: approval.id, countLineId: line.id, movementId: movement.id, varianceBaseQuantity: quantity, ...reason } });
+      }
+      return blindCount(tx, id, user.companyId);
+    }, { isolationLevel: "ReadCommitted", maxWait: 10000, timeout: 25000 });
+    res.status(200).json({ count });
+  } catch (error) { sendError(error, res); }
+});
+
 export default router;

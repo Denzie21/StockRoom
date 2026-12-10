@@ -35,7 +35,8 @@ model Company {
 // ============================================
 
 model StockMovement {
-  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  stockCountAdjustment StockCountAdjustment?
+  id                   String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
 
   companyId String? @map("company_id") @db.Uuid
 
@@ -64,6 +65,7 @@ model StockMovement {
 // ============================================
 
 model TeamUser {
+  stockCountApprovals       StockCountApproval[]
   stockCounts               StockCount[]
   stockCountSubmissions     StockCountSubmission[]
   transferRequests          TransferRequest[]
@@ -431,6 +433,7 @@ model TransferRequestLine {
 }
 
 model StockCount {
+  approval    StockCountApproval?
   id          String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   companyId   String                @map("company_id") @db.Uuid
   siteId      String                @map("site_id") @db.Uuid
@@ -452,6 +455,7 @@ model StockCount {
 }
 
 model StockCountLine {
+  adjustment            StockCountAdjustment?
   id                    String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   countId               String                    @map("count_id") @db.Uuid
   productId             String                    @map("product_id") @db.Uuid
@@ -497,4 +501,33 @@ model StockCountSubmissionLine {
 
   @@index([submissionId])
   @@map("stock_count_submission_lines")
+}
+
+model StockCountApproval {
+  id           String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  countId      String                 @unique @map("count_id") @db.Uuid
+  approvedById String                 @map("approved_by_id") @db.Uuid
+  createdAt    DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  count        StockCount             @relation(fields: [countId], references: [id], onDelete: Restrict)
+  approvedBy   TeamUser               @relation(fields: [approvedById], references: [id], onDelete: Restrict)
+  adjustments  StockCountAdjustment[]
+
+  @@index([approvedById])
+  @@map("stock_count_approvals")
+}
+
+model StockCountAdjustment {
+  id                   String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  approvalId           String             @map("approval_id") @db.Uuid
+  countLineId          String             @unique @map("count_line_id") @db.Uuid
+  movementId           String             @unique @map("movement_id") @db.Uuid
+  varianceBaseQuantity Decimal            @map("variance_base_quantity") @db.Decimal(18, 3)
+  reasonCode           String             @map("reason_code")
+  note                 String?
+  approval             StockCountApproval @relation(fields: [approvalId], references: [id], onDelete: Restrict)
+  countLine            StockCountLine     @relation(fields: [countLineId], references: [id], onDelete: Restrict)
+  movement             StockMovement      @relation(fields: [movementId], references: [id], onDelete: Restrict)
+
+  @@index([approvalId])
+  @@map("stock_count_adjustments")
 }
