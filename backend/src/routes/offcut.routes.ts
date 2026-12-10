@@ -6,7 +6,7 @@ import type { Prisma } from "../generated/prisma/client";
 const router = Router();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 class OffcutError extends Error {
-  constructor(public readonly status: 400 | 404, message: string) { super(message); }
+  constructor(public readonly status: 400 | 403 | 404 | 409, message: string) { super(message); }
 }
 function uuid(value: unknown): string {
   if (typeof value !== "string" || !UUID.test(value)) throw new OffcutError(400, "Invalid ID");
@@ -28,13 +28,16 @@ const selection = {
   id: true, companyId: true, productId: true, siteId: true, siteCode: true,
   itemCode: true, reference: true, createdAt: true, remainderLengthMm: true,
   remainderWeightKg: true, remainderLocation: true, remainderStatus: true, minimumUsableLengthMm: true,
+  issuance: { select: { id: true, reference: true, reason: true, issuedById: true, lengthMm: true, weightKg: true, issuedAt: true } },
 } satisfies Prisma.SteelCutSelect;
 type OffcutRow = Prisma.SteelCutGetPayload<{ select: typeof selection }>;
 function serialize(row: OffcutRow) {
   return { id: row.id, cutId: row.id, companyId: row.companyId, productId: row.productId,
     siteId: row.siteId, siteCode: row.siteCode, itemCode: row.itemCode, reference: row.reference,
     createdAt: row.createdAt, lengthMm: row.remainderLengthMm, weightKg: row.remainderWeightKg.toFixed(3),
-    location: row.remainderLocation, status: row.remainderStatus, minimumUsableLengthMm: row.minimumUsableLengthMm };
+    location: row.remainderLocation, status: row.remainderStatus, minimumUsableLengthMm: row.minimumUsableLengthMm,
+    availability: row.issuance ? "ISSUED" : row.remainderStatus === "USABLE" ? "AVAILABLE" : "NOT_AVAILABLE",
+    issuance: row.issuance ? { ...row.issuance, weightKg: row.issuance.weightKg.toFixed(3) } : null };
 }
 function scope(companyId: string): Prisma.SteelCutWhereInput {
   // Keep historical records, including inactive products/sites, but never cross tenants.
@@ -42,7 +45,10 @@ function scope(companyId: string): Prisma.SteelCutWhereInput {
 }
 function sendError(error: unknown, res: import("express").Response) {
   if (error instanceof OffcutError) { res.status(error.status).json({ error: error.message }); return; }
-  console.error("Offcut inventory lookup failed");
+  if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+    res.status(409).json({ error: "Offcut already issued or issuance reference already used" }); return;
+  }
+  console.error("Offcut operation failed");
   res.status(500).json({ error: "Internal server error" });
 }
 const options = { isolationLevel: "RepeatableRead" as const, maxWait: 10000, timeout: 15000 };
@@ -63,7 +69,7 @@ router.get("/", requireAuth, async (req, res): Promise<void> => {
       if (!product) throw new OffcutError(404, "Product not found");
       const site = siteCode === undefined ? undefined : await tx.site.findFirst({ where: { code: siteCode, companyId: user.companyId }, select: { id: true } });
       if (siteCode !== undefined && !site) throw new OffcutError(404, "Site not found");
-      const rows = await tx.steelCut.findMany({ where: { ...scope(user.companyId), ...classification, productId,
+      const rows = await tx.steelCut.findMany({ where: { ...scope(user.companyId), ...classification, productId, issuance: { is: null },
         remainderLengthMm: { gte: minimum }, ...(site ? { siteId: site.id } : {}),
         ...(location !== undefined ? { remainderLocation: location } : {}) },
         select: selection, orderBy: [{ remainderLengthMm: "asc" }, { id: "asc" }], skip: offset, take: limit + 1 });
@@ -90,13 +96,42 @@ router.get("/recommendations", requireAuth, async (req, res): Promise<void> => {
       if (!site) throw new OffcutError(404, "Site not found");
       const rows = await tx.steelCut.findMany({
         where: { ...scope(user.companyId), productId: product.id, siteId: site.id,
-          remainderStatus: "USABLE", remainderLengthMm: { gte: requiredLengthMm } },
+          remainderStatus: "USABLE", issuance: { is: null }, remainderLengthMm: { gte: requiredLengthMm } },
         select: selection, orderBy: [{ remainderLengthMm: "asc" }, { id: "asc" }], take: limit,
       });
       const recommendations = rows.map(row => ({ ...serialize(row), excessLengthMm: row.remainderLengthMm - requiredLengthMm }));
       return { requiredLengthMm, recommendedOffcutId: recommendations[0]?.id ?? null, recommendations };
     }, options);
     res.set("Cache-Control", "no-store").status(200).json(result);
+  } catch (error) { sendError(error, res); }
+});
+router.post("/:id/issue", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const { user } = getAuthContext(res);
+    const id = uuid(req.params.id);
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) throw new OffcutError(400, "Invalid issuance data");
+    const reference = optionalText(req.body.reference, "reference");
+    const reason = optionalText(req.body.reason, "reason");
+    if (!reference || !reason) throw new OffcutError(400, "Reference and reason are required");
+    const result = await prisma.$transaction(async tx => {
+      // Serialize issuance of the same remainder; uniqueness also protects direct inserts.
+      const key = JSON.stringify(["stockroom:offcut:issue:v1", user.companyId, id]);
+      await tx.$queryRaw<Array<{ locked: number }>>`SELECT 1::integer AS locked FROM pg_advisory_xact_lock(hashtextextended(${key}::text, 0::bigint))`;
+      const row = await tx.steelCut.findFirst({ where: { ...scope(user.companyId), id }, select: {
+        ...selection, product: { select: { isActive: true, tracksPieces: true, baseUnit: true } }, site: { select: { isActive: true } },
+      } });
+      if (!row) throw new OffcutError(404, "Offcut not found");
+      const actor = await tx.teamUser.findFirst({ where: { id: user.id, companyId: user.companyId, isActive: true,
+        role: { in: ["ADMINISTRATOR", "YARD_SUPERVISOR"] }, siteAccess: { some: { siteId: row.siteId } } }, select: { id: true } });
+      if (!actor) throw new OffcutError(403, "Offcut issuance access denied");
+      if (!row.product.isActive || !row.site.isActive || !row.product.tracksPieces || row.product.baseUnit !== "KG" || row.remainderStatus !== "USABLE" || row.issuance) throw new OffcutError(409, "Offcut is not available for issuance");
+      if (await tx.offcutIssuance.findFirst({ where: { companyId: user.companyId, reference }, select: { id: true } })) throw new OffcutError(409, "Issuance reference already used");
+      const issuance = await tx.offcutIssuance.create({ data: { companyId: user.companyId, cutId: row.id, reference, reason, issuedById: actor.id,
+        lengthMm: row.remainderLengthMm, weightKg: row.remainderWeightKg }, select: selection.issuance.select });
+      // Do not write a stock movement: the full bar was deducted at cutting time.
+      return serialize({ ...row, issuance });
+    }, { isolationLevel: "ReadCommitted", maxWait: 10000, timeout: 25000 });
+    res.set("Cache-Control", "no-store").status(201).json({ offcut: result });
   } catch (error) { sendError(error, res); }
 });
 router.get("/:id", requireAuth, async (req, res): Promise<void> => {
