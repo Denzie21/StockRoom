@@ -13,6 +13,7 @@ datasource db {
 // ============================================
 
 model Company {
+  clientImportManifests  ClientImportManifest[]
   clientImportBatches    ClientImportBatch[]
   steelStockRegrades     SteelStockRegrade[]
   regradeCostAllocations RegradeCostAllocation[]
@@ -78,6 +79,7 @@ model StockMovement {
 // ============================================
 
 model TeamUser {
+  clientImportManifests     ClientImportManifest[]
   clientImportBatches       ClientImportBatch[]
   steelStockRegrades        SteelStockRegrade[]
   regradeCostAllocations    RegradeCostAllocation[]
@@ -853,4 +855,24 @@ model ClientImportBatch {
   @@unique([companyId, sourceSha256])
   @@index([recordedById])
   @@map("client_import_batches")
+}
+
+model ClientImportManifest {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId      String   @map("company_id") @db.Uuid
+  sourceSha256   String   @map("source_sha256")
+  planSha256     String   @map("plan_sha256")
+  mappingVersion String   @map("mapping_version")
+  recordedById   String   @map("recorded_by_id") @db.Uuid
+  recordedAt     DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  siteCodes      String[] @map("site_codes")
+  preview        Json
+  plan           Json
+  totalBatches   Int      @map("total_batches")
+  company        Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  recordedBy     TeamUser @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, sourceSha256])
+  @@index([recordedById])
+  @@map("client_import_manifests")
 }
