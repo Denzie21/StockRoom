@@ -18,7 +18,7 @@ import stockCountRoutes from "./routes/stock-count.routes";
 import steelCutRoutes from "./routes/steel-cut.routes";
 import offcutRoutes from "./routes/offcut.routes";
 import { regradeRoutes, stockGradeRoutes, regradeRequestRoutes } from "./routes/stock-grading.routes";
-import { receiptCostRoutes, damagedStockRoutes } from "./routes/receipt-cost.routes";
+import { receiptCostRoutes, damagedStockRoutes, regradeCostAllocationRoutes } from "./routes/receipt-cost.routes";
 
 const app = express();
 
@@ -149,6 +149,7 @@ if (teamApiEnabled) {
   app.use("/api/v1/regrade-requests", regradeRequestRoutes);
   app.use("/api/v1/receipt-costs", receiptCostRoutes);
   app.use("/api/v1/damaged-stock", damagedStockRoutes);
+  app.use("/api/v1/regrade-cost-allocations", regradeCostAllocationRoutes);
 }
 
 // ============================================

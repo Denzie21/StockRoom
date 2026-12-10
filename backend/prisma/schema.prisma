@@ -13,17 +13,18 @@ datasource db {
 // ============================================
 
 model Company {
-  receiptCosts          ReceiptCost[]
-  stockRegradeApprovals StockRegradeApproval[]
-  stockRegradeRequests  StockRegradeRequest[]
-  stockRegrades         StockRegrade[]
-  offcutRecuts          OffcutRecut[]
-  offcutIssuances       OffcutIssuance[]
-  steelCuts             SteelCut[]
-  stockCounts           StockCount[]
-  transferRequests      TransferRequest[]
-  id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name                  String
+  regradeCostAllocations RegradeCostAllocation[]
+  receiptCosts           ReceiptCost[]
+  stockRegradeApprovals  StockRegradeApproval[]
+  stockRegradeRequests   StockRegradeRequest[]
+  stockRegrades          StockRegrade[]
+  offcutRecuts           OffcutRecut[]
+  offcutIssuances        OffcutIssuance[]
+  steelCuts              SteelCut[]
+  stockCounts            StockCount[]
+  transferRequests       TransferRequest[]
+  id                     String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                   String
 
   users     TeamUser[]
   movements StockMovement[]
@@ -74,6 +75,7 @@ model StockMovement {
 // ============================================
 
 model TeamUser {
+  regradeCostAllocations    RegradeCostAllocation[]
   receiptCosts              ReceiptCost[]
   stockRegradeApprovals     StockRegradeApproval[]
   stockRegradeRequests      StockRegradeRequest[]
@@ -287,14 +289,15 @@ model Receipt {
 }
 
 model ReceiptLine {
-  receiptCost     ReceiptCost?
-  pieceCount      BigInt?      @map("piece_count")
-  slipNumber      String?      @map("slip_number")
-  grossKg         Decimal?     @map("gross_kg") @db.Decimal(18, 3)
-  tareKg          Decimal?     @map("tare_kg") @db.Decimal(18, 3)
-  netKg           Decimal?     @map("net_kg") @db.Decimal(18, 3)
-  invoiceWeightKg Decimal?     @map("invoice_weight_kg") @db.Decimal(18, 3)
-  varianceFlag    Boolean?     @map("variance_flag")
+  regradeCostAllocationLines RegradeCostAllocationLine[]
+  receiptCost                ReceiptCost?
+  pieceCount                 BigInt?                     @map("piece_count")
+  slipNumber                 String?                     @map("slip_number")
+  grossKg                    Decimal?                    @map("gross_kg") @db.Decimal(18, 3)
+  tareKg                     Decimal?                    @map("tare_kg") @db.Decimal(18, 3)
+  netKg                      Decimal?                    @map("net_kg") @db.Decimal(18, 3)
+  invoiceWeightKg            Decimal?                    @map("invoice_weight_kg") @db.Decimal(18, 3)
+  varianceFlag               Boolean?                    @map("variance_flag")
 
   id                   String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   receiptId            String  @map("receipt_id") @db.Uuid
@@ -662,30 +665,31 @@ model OffcutRecut {
 }
 
 model StockRegrade {
+  costAllocation   RegradeCostAllocation?
   approval         StockRegradeApproval?
-  id               String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  companyId        String                @map("company_id") @db.Uuid
-  productId        String                @map("product_id") @db.Uuid
-  siteId           String                @map("site_id") @db.Uuid
-  itemCode         String                @map("item_code")
-  siteCode         String                @map("site_code")
-  createdById      String                @map("created_by_id") @db.Uuid
-  movementId       String                @unique @map("movement_id") @db.Uuid
+  id               String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId        String                 @map("company_id") @db.Uuid
+  productId        String                 @map("product_id") @db.Uuid
+  siteId           String                 @map("site_id") @db.Uuid
+  itemCode         String                 @map("item_code")
+  siteCode         String                 @map("site_code")
+  createdById      String                 @map("created_by_id") @db.Uuid
+  movementId       String                 @unique @map("movement_id") @db.Uuid
   reference        String
   reason           String
-  toGrade          String                @map("to_grade")
-  unitCode         String                @map("unit_code")
-  enteredQuantity  String                @map("entered_quantity")
-  baseUnit         String                @map("base_unit")
-  baseQuantity     Decimal               @map("base_quantity") @db.Decimal(18, 3)
-  ratioNumerator   BigInt                @map("ratio_numerator")
-  ratioDenominator BigInt                @map("ratio_denominator")
-  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
-  company          Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  product          Product               @relation(fields: [productId], references: [id], onDelete: Restrict)
-  site             Site                  @relation(fields: [siteId], references: [id], onDelete: Restrict)
-  createdBy        TeamUser              @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  movement         StockMovement         @relation(fields: [movementId], references: [id], onDelete: Restrict)
+  toGrade          String                 @map("to_grade")
+  unitCode         String                 @map("unit_code")
+  enteredQuantity  String                 @map("entered_quantity")
+  baseUnit         String                 @map("base_unit")
+  baseQuantity     Decimal                @map("base_quantity") @db.Decimal(18, 3)
+  ratioNumerator   BigInt                 @map("ratio_numerator")
+  ratioDenominator BigInt                 @map("ratio_denominator")
+  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  company          Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  product          Product                @relation(fields: [productId], references: [id], onDelete: Restrict)
+  site             Site                   @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  createdBy        TeamUser               @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  movement         StockMovement          @relation(fields: [movementId], references: [id], onDelete: Restrict)
 
   @@unique([companyId, reference])
   @@index([companyId, productId, siteId])
@@ -757,4 +761,36 @@ model ReceiptCost {
   @@index([companyId])
   @@index([recordedById])
   @@map("receipt_costs")
+}
+
+model RegradeCostAllocation {
+  id                String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String                      @map("company_id") @db.Uuid
+  regradeId         String                      @unique @map("regrade_id") @db.Uuid
+  recordedById      String                      @map("recorded_by_id") @db.Uuid
+  evidenceReference String                      @map("evidence_reference")
+  reason            String
+  recordedAt        DateTime                    @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  company           Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  regrade           StockRegrade                @relation(fields: [regradeId], references: [id], onDelete: Restrict)
+  recordedBy        TeamUser                    @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+  lines             RegradeCostAllocationLine[]
+
+  @@index([companyId, recordedAt])
+  @@index([recordedById])
+  @@map("regrade_cost_allocations")
+}
+
+model RegradeCostAllocationLine {
+  id                 String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  allocationId       String                @map("allocation_id") @db.Uuid
+  receiptLineId      String                @map("receipt_line_id") @db.Uuid
+  baseQuantity       Decimal               @map("base_quantity") @db.Decimal(18, 3)
+  acquisitionCostInr Decimal               @map("acquisition_cost_inr") @db.Decimal(18, 2)
+  allocation         RegradeCostAllocation @relation(fields: [allocationId], references: [id], onDelete: Restrict)
+  receiptLine        ReceiptLine           @relation(fields: [receiptLineId], references: [id], onDelete: Restrict)
+
+  @@unique([allocationId, receiptLineId])
+  @@index([receiptLineId])
+  @@map("regrade_cost_allocation_lines")
 }
