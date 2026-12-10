@@ -16,6 +16,7 @@ import transferRoutes from "./routes/transfer.routes";
 import transferRequestRoutes from "./routes/transfer-request.routes";
 import stockCountRoutes from "./routes/stock-count.routes";
 import steelCutRoutes from "./routes/steel-cut.routes";
+import offcutRoutes from "./routes/offcut.routes";
 
 const app = express();
 
@@ -140,6 +141,7 @@ if (teamApiEnabled) {
   app.use("/api/v1/transfer-requests", transferRequestRoutes);
   app.use("/api/v1/counts", stockCountRoutes);
   app.use("/api/v1/cuts", steelCutRoutes);
+  app.use("/api/v1/offcuts", offcutRoutes);
 }
 
 // ============================================
