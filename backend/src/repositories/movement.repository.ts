@@ -38,6 +38,8 @@ export interface ProductMovementInput {
   unitCode: string;
   pieceDelta?: unknown;
   measuredWeightKg?: unknown;
+  reasonCode?: unknown;
+  reasonNote?: unknown;
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -53,6 +55,90 @@ function parsePieceDelta(value: unknown): bigint {
     throw new ProductMovementError(400, "Piece count must be non-zero and within range");
   }
   return count;
+}
+
+
+const MANUAL_REASON_CODES = [
+  "STOCK_RECEIVED",
+  "STOCK_ISSUED",
+  "ENTRY_ERROR",
+  "OTHER"
+] as const;
+
+function parseMovementAudit(
+  data: CreateMovementInput | ProductMovementInput,
+  delta: bigint
+) {
+  const legacy = {
+    movementType: "LEGACY_UNCLASSIFIED",
+    reasonCode: null,
+    reasonNote: null
+  };
+
+  if (!("productId" in data)) {
+    return legacy;
+  }
+
+  if (
+    data.reasonCode === undefined &&
+    data.reasonNote === undefined
+  ) {
+    return legacy;
+  }
+
+  if (
+    typeof data.reasonCode !== "string" ||
+    !(MANUAL_REASON_CODES as readonly string[])
+      .includes(data.reasonCode)
+  ) {
+    throw new ProductMovementError(
+      400,
+      "Invalid movement reason"
+    );
+  }
+
+  if (
+    data.reasonNote !== undefined &&
+    (
+      typeof data.reasonNote !== "string" ||
+      data.reasonNote.trim().length > 1000
+    )
+  ) {
+    throw new ProductMovementError(
+      400,
+      "Invalid movement reason note"
+    );
+  }
+
+  const reasonNote =
+    typeof data.reasonNote === "string"
+      ? data.reasonNote.trim() || null
+      : null;
+
+  if (data.reasonCode === "OTHER" && !reasonNote) {
+    throw new ProductMovementError(
+      400,
+      "OTHER reason requires an explanatory note"
+    );
+  }
+
+  if (
+    (data.reasonCode === "STOCK_RECEIVED" && delta < 0n) ||
+    (data.reasonCode === "STOCK_ISSUED" && delta > 0n)
+  ) {
+    throw new ProductMovementError(
+      400,
+      "Movement reason does not match quantity direction"
+    );
+  }
+
+  return {
+    movementType: delta > 0n
+      ? "MANUAL_IN"
+      : "MANUAL_OUT",
+    reasonCode: data.reasonCode,
+    reasonNote
+  };
 }
 
 // One transaction implementation and lock namespace for both API versions.
@@ -200,6 +286,7 @@ async function appendMovement(data: CreateMovementInput | ProductMovementInput) 
           quantity: exactQuantity,
           pieceDelta,
           actorId: data.actorId,
+          ...parseMovementAudit(data, delta),
         },
       });
     }, {
@@ -210,6 +297,246 @@ async function appendMovement(data: CreateMovementInput | ProductMovementInput) 
 }
 
 export const movementRepository = {
+
+  async reverseManualMovement(data: {
+    companyId: string;
+    actorId: string;
+    movementId: string;
+    reasonCode: unknown;
+    reasonNote: unknown;
+  }) {
+
+    if (
+      data.reasonCode !== "ENTRY_ERROR" ||
+      typeof data.reasonNote !== "string" ||
+      data.reasonNote.trim().length === 0 ||
+      data.reasonNote.trim().length > 1000
+    ) {
+      throw new ProductMovementError(
+        400,
+        "Reversal requires ENTRY_ERROR and an explanatory note"
+      );
+    }
+
+    const reasonNote = data.reasonNote.trim();
+
+    const movement = await prisma.$transaction(
+      async tx => {
+
+        const original = await tx.stockMovement.findFirst({
+          where: {
+            id: data.movementId,
+            companyId: data.companyId
+          },
+          include: {
+            receiptLine: { select: { id: true } },
+            transferDispatchLine: { select: { id: true } },
+            transferReceiptLine: { select: { id: true } },
+            stockCountAdjustment: true,
+            steelCut: true,
+            stockRegrade: true,
+            steelStockRegrade: true
+          }
+        });
+
+        if (!original) {
+          throw new ProductMovementError(
+            404,
+            "Stock movement not found"
+          );
+        }
+
+        if (
+          !["MANUAL_IN", "MANUAL_OUT"]
+            .includes(original.movementType) ||
+          original.pieceDelta !== null ||
+          original.reversalOfId !== null ||
+          original.receiptLine ||
+          original.transferDispatchLine ||
+          original.transferReceiptLine ||
+          original.stockCountAdjustment ||
+          original.steelCut ||
+          original.stockRegrade ||
+          original.steelStockRegrade
+        ) {
+          throw new ProductMovementError(
+            409,
+            "Movement requires a dedicated correction workflow"
+          );
+        }
+
+        const lockKey = JSON.stringify([
+          "stockroom:stock:v1",
+          data.companyId,
+          original.itemId,
+          original.siteId
+        ]);
+
+        await tx.$queryRaw<Array<{ locked: number }>>`
+          SELECT 1::integer AS locked
+          FROM pg_advisory_xact_lock(
+            hashtextextended(${lockKey}::text, 0::bigint)
+          )
+        `;
+
+        // Recheck authorization after obtaining the stock lock.
+
+        const site = await tx.site.findFirst({
+          where: {
+            companyId: data.companyId,
+            code: original.siteId,
+            isActive: true
+          },
+          select: { id: true }
+        });
+
+        if (!site) {
+          throw new SiteAccessError(404);
+        }
+
+        const actor = await tx.teamUser.findFirst({
+          where: {
+            id: data.actorId,
+            companyId: data.companyId,
+            isActive: true,
+            role: "ADMINISTRATOR",
+            siteAccess: {
+              some: { siteId: site.id }
+            }
+          },
+          select: { id: true }
+        });
+
+        if (!actor) {
+          throw new SiteAccessError(403);
+        }
+
+        const previous = await tx.stockMovement.findUnique({
+          where: {
+            reversalOfId: original.id
+          },
+          select: { id: true }
+        });
+
+        if (previous) {
+          throw new ProductMovementError(
+            409,
+            "Movement has already been reversed"
+          );
+        }
+
+        const product = await tx.product.findFirst({
+          where: {
+            companyId: data.companyId,
+            code: original.itemId
+          },
+          select: {
+            id: true,
+            tracksPieces: true,
+            category: true
+          }
+        });
+
+        if (!product || product.tracksPieces) {
+          throw new ProductMovementError(
+            409,
+            "Product requires a dedicated correction workflow"
+          );
+        }
+
+        const gradeHistory = await tx.stockRegrade.count({
+          where: {
+            companyId: data.companyId,
+            productId: product.id
+          }
+        });
+
+        if (gradeHistory > 0) {
+          throw new ProductMovementError(
+            409,
+            "Graded stock requires a dedicated correction workflow"
+          );
+        }
+
+        const balance = await tx.stockMovement.aggregate({
+          where: {
+            companyId: data.companyId,
+            itemId: original.itemId,
+            siteId: original.siteId
+          },
+          _sum: {
+            quantity: true
+          },
+          _count: {
+            pieceDelta: true
+          }
+        });
+
+        if (balance._count.pieceDelta !== 0) {
+          throw new ProductMovementError(
+            409,
+            "Piece-tracked history requires reconciliation"
+          );
+        }
+
+        const available = toBaseMilli(
+          balance._sum.quantity?.toFixed(3) ?? "0",
+          BASE_RATIO
+        );
+
+        const delta = -toBaseMilli(
+          original.quantity.toFixed(3),
+          BASE_RATIO
+        );
+
+        const projected = available + delta;
+
+        if (projected < 0n) {
+          throw new InsufficientStockError();
+        }
+
+        const exactQuantity = formatBaseMilli(delta);
+
+        try {
+          legacyQuantity(exactQuantity);
+          legacyQuantity(formatBaseMilli(projected));
+        } catch {
+          throw new ProductMovementError(
+            409,
+            "Reversal exceeds supported ledger precision"
+          );
+        }
+
+        return tx.stockMovement.create({
+          data: {
+            companyId: data.companyId,
+            itemId: original.itemId,
+            siteId: original.siteId,
+            actorId: actor.id,
+            quantity: exactQuantity,
+            pieceDelta: null,
+            movementType: "REVERSAL",
+            reasonCode: "ENTRY_ERROR",
+            reasonNote,
+            reversalOfId: original.id
+          }
+        });
+
+      },
+      {
+        isolationLevel: "ReadCommitted",
+        maxWait: 30000,
+        timeout: 30000
+      }
+    );
+
+    return {
+      ...movement,
+      quantity: movement.quantity.toFixed(3),
+      pieceDelta: movement.pieceDelta?.toString() ?? null
+    };
+  },
+
   async create(data: CreateMovementInput) {
     const movement = await appendMovement(data);
     const { pieceDelta: _pieceDelta, ...legacy } = movement;

@@ -67,6 +67,14 @@ model StockMovement {
   transferDispatchLine TransferLine?
   transferReceiptLine  TransferReceiptLine?
 
+  movementType String  @default("LEGACY_UNCLASSIFIED") @map("movement_type")
+  reasonCode   String? @map("reason_code")
+  reasonNote   String? @map("reason_note")
+  reversalOfId String? @unique @map("reversal_of_id") @db.Uuid
+
+  reversalOf StockMovement? @relation("MovementReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversedBy StockMovement? @relation("MovementReversal")
+
   @@index([itemId, siteId])
   @@index([actorId])
   @@index([createdAt])
