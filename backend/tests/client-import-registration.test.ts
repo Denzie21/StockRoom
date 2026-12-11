@@ -413,6 +413,55 @@ test(
         expected.map(b=>b.baseQuantity).sort()
       );
 
+      // Verify exclusion evidence survives durable manifest registration.
+      for (const exclusion of approved.exclusions) {
+        const persisted = completed.preview.rows.find(
+          row => row.rowNumber === exclusion.rowNumber
+        );
+
+        assert.ok(persisted);
+        assert.equal(persisted.status, "excluded");
+        assert.deepEqual(persisted.reasons, [exclusion.reason]);
+        assert.equal(persisted.product, null);
+        assert.deepEqual(persisted.openingBalances, []);
+      }
+
+      // Verify exact product/site quantities, including absence of zero movements.
+      const expectedInventory = approved.plan.preview.rows
+        .filter(row => row.product !== null)
+        .flatMap(row =>
+          row.openingBalances
+            .filter(balance => balance.shouldPost)
+            .map(balance => JSON.stringify([
+              row.product!.code,
+              balance.siteCode,
+              balance.baseQuantity,
+              balance.pieceCount
+            ]))
+        )
+        .sort();
+
+      const actualInventory = movements.map(movement =>
+        JSON.stringify([
+          movement.itemId,
+          movement.siteId,
+          movement.quantity.toFixed(3),
+          movement.pieceDelta === null
+            ? null
+            : movement.pieceDelta.toString()
+        ])
+      ).sort();
+
+      assert.deepEqual(
+        actualInventory,
+        expectedInventory,
+        "Persisted inventory must match approved product and site balances"
+      );
+
+      console.log(
+        "Verified durable exclusion reasons and product/site reconciliation"
+      );
+
       const duplicateJob = await producer.enqueue(
         principal,id,0
       );

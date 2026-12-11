@@ -101,6 +101,35 @@ export function previewClientImport(value: unknown): ImportPreview {
   const result: PreviewRow[] = rows.map(row => {
     const rowNumber = row.rowNumber as number;
     try {
+      // Preserve explicit approved exclusions in the durable manifest preview.
+      if (row.exclusionReason !== undefined) {
+        const reason = text(
+          row.exclusionReason,
+          "explicit exclusion reason",
+          1000
+        );
+
+        if (
+          row.product !== null ||
+          !Array.isArray(row.balances) ||
+          row.balances.length !== 0 ||
+          !Array.isArray(row.corrections) ||
+          row.corrections.length !== 0
+        ) {
+          throw new PreviewError(
+            "Explicit exclusion cannot contain importable data"
+          );
+        }
+
+        return {
+          rowNumber,
+          status: "excluded",
+          reasons: [reason],
+          product: null,
+          openingBalances: []
+        };
+      }
+
       const {product, ratios} = readProduct(row.product);
       if ((counts.get(product.code.toUpperCase()) ?? 0) > 1) throw new PreviewError("Duplicate approved product identity; resolve all occurrences");
       const corrections = list(row.corrections, "correction evidence", 100).map(c => text(c, "correction evidence", 1000));
