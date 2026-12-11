@@ -120,6 +120,63 @@ test("steel regrading conserves weight and pieces and excludes damaged steel fro
       const pieces = await request(`/v1/stock?${new URLSearchParams({ productId: product.id, unitCode: "PCS" })}`, showroomToken);
       assert.equal(pieces.status, 200);
       assert.equal(pieces.body.totalPieceCount, (BigInt(goodPieces) + 10n).toString());
+      // R35: Every ordinary stock lookup must exclude damaged stock.
+      const legacyQuery = new URLSearchParams({
+        itemId: product.code,
+        siteId: a.code,
+        companyId: foreign.id
+      });
+
+      const legacy = await request(
+        `/stock-on-hand?${legacyQuery}`,
+        showroomToken
+      );
+
+      assert.equal(legacy.status, 200);
+      assert.equal(legacy.body.quantity, Number(good));
+
+      const directory = await request(
+        `/inventory/scopes?${new URLSearchParams({
+          q: product.code,
+          companyId: foreign.id
+        })}`,
+        showroomToken
+      );
+
+      assert.equal(directory.status, 200);
+
+      const available = directory.body.items.find(
+        (row: { itemId: string; siteId: string }) =>
+          row.itemId === product.code &&
+          row.siteId === a.code
+      );
+
+      assert.ok(available);
+      assert.equal(available.quantity, Number(good));
+
+      const cardQuery = new URLSearchParams({
+        productId: product.id,
+        siteId: a.id,
+        companyId: foreign.id
+      });
+
+      const card = await request(
+        `/v1/stock/card?${cardQuery}`,
+        showroomToken
+      );
+
+      assert.equal(card.status, 200);
+      assert.equal(card.body.totalBalance, good);
+      assert.equal(card.body.closingBalance, good);
+      assert.equal(card.body.hasMore, false);
+
+      assert.equal(card.body.totalPieceBalance, goodPieces);
+      assert.equal(card.body.closingPieceBalance, goodPieces);
+
+      console.log(
+        "PASS: Showroom legacy stock, inventory discovery and stock card reconcile to good stock"
+      );
+
       const ledger = await prisma.stockMovement.aggregate({ where: { companyId: company.id, itemId: product.code, siteId: a.code }, _sum: { quantity: true, pieceDelta: true }, _count: { _all: true } });
       assert.equal(ledger._sum.quantity?.toFixed(3), good);
       assert.equal(ledger._sum.pieceDelta?.toString(), goodPieces);
