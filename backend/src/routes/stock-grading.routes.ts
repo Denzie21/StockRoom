@@ -57,7 +57,7 @@ regradeRoutes.post("/", requireAuth, async (req, res): Promise<void> => {
       if (available < amount) throw new GradeError(409, "Insufficient good stock");
       const baseQuantity = formatBaseMilli(amount), deduction = formatBaseMilli(-amount);
       try { legacyQuantity(deduction); legacyQuantity(formatBaseMilli(available - amount)); } catch { throw new GradeError(409, "Ledger compatibility range exceeded"); }
-      const movement = await tx.stockMovement.create({ data: { companyId: user.companyId, itemId: product.code, siteId: site.code, actorId: actor.id, quantity: deduction, pieceDelta: null } });
+      const movement = await tx.stockMovement.create({ data: { companyId: user.companyId, itemId: product.code, siteId: site.code, actorId: actor.id, quantity: deduction, pieceDelta: null, movementType: "REGRADE", reasonCode: "STOCK_REGRADING", reasonNote: reason } });
       return tx.stockRegrade.create({ data: { companyId: user.companyId, productId: product.id, siteId: site.id, itemCode: product.code, siteCode: site.code, createdById: actor.id, movementId: movement.id, toGrade, reference, reason, unitCode, enteredQuantity: quantity, baseUnit: product.baseUnit, baseQuantity, ratioNumerator: ratio.numerator, ratioDenominator: ratio.denominator } });
     }, { isolationLevel: "ReadCommitted", maxWait: 10000, timeout: 25000 });
     res.set("Cache-Control", "no-store").status(201).json({ regrade: serialize(result) });
@@ -157,7 +157,7 @@ regradeRequestRoutes.post("/:id/approve", requireAuth, async (req,res): Promise<
       if (available < amount) throw new GradeError(409, "Insufficient good stock");
       const deduction = formatBaseMilli(-amount);
       try { legacyQuantity(deduction); legacyQuantity(formatBaseMilli(available - amount)); } catch { throw new GradeError(409, "Ledger compatibility range exceeded"); }
-      const movement = await tx.stockMovement.create({ data: { companyId: user.companyId, itemId: row.itemCode, siteId: row.siteCode, actorId: actor.id, quantity: deduction, pieceDelta: null } });
+      const movement = await tx.stockMovement.create({ data: { companyId: user.companyId, itemId: row.itemCode, siteId: row.siteCode, actorId: actor.id, quantity: deduction, pieceDelta: null, movementType: "REGRADE", reasonCode: "STOCK_REGRADING", reasonNote: row.reason } });
       const regrade = await tx.stockRegrade.create({ data: { companyId: user.companyId, productId: row.productId, siteId: row.siteId, itemCode: row.itemCode, siteCode: row.siteCode, createdById: actor.id, movementId: movement.id, reference: row.reference, reason: row.reason, toGrade: row.toGrade, unitCode: row.unitCode, enteredQuantity: row.enteredQuantity, baseUnit: row.baseUnit, baseQuantity: row.baseQuantity, ratioNumerator: row.ratioNumerator, ratioDenominator: row.ratioDenominator } });
       const approval = await tx.stockRegradeApproval.create({ data: { requestId, companyId: user.companyId, approvedById: actor.id, regradeId: regrade.id } });
       return requestResponse({ ...row, approval });

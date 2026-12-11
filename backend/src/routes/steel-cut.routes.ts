@@ -87,7 +87,7 @@ router.post("/", requireAuth, async (req, res): Promise<void> => {
       const quantity = formatBaseMilli(-data.inputWeight);
       try { legacyQuantity(quantity); legacyQuantity(formatBaseMilli(next)); }
       catch (error) { if (error instanceof UnitConversionError || error instanceof RangeError) throw new CutError(409, "Stock exceeds ledger compatibility range"); throw error; }
-      const movement = await tx.stockMovement.create({ data: { companyId: user.companyId, itemId: product.code, siteId: site.code, actorId: actor.id, quantity, pieceDelta: -1n } });
+      const movement = await tx.stockMovement.create({ data: { companyId: user.companyId, itemId: product.code, siteId: site.code, actorId: actor.id, quantity, pieceDelta: -1n, movementType: "STEEL_CUT", reasonCode: "STEEL_PROCESSING" } });
       return tx.steelCut.create({ data: { companyId: user.companyId, productId: product.id, siteId: site.id, siteCode: site.code, itemCode: product.code, reference: data.reference, createdById: actor.id, movementId: movement.id,
         inputLengthMm: data.inputLengthMm, inputWeightKg: formatBaseMilli(data.inputWeight), issuedPieces: data.issuedPieces,
         remainderLengthMm: data.remainderLengthMm, remainderWeightKg: formatBaseMilli(data.remainderWeight), remainderLocation: data.remainderLocation,

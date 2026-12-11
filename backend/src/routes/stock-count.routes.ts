@@ -240,7 +240,7 @@ router.post("/:id/approve", requireAuth, async (req, res): Promise<void> => {
       for (const { line, delta } of changed) {
         const reason = reasons.get(line.id)!;
         const quantity = formatBaseMilli(delta);
-        const movement = await tx.stockMovement.create({ data: { companyId: user.companyId, itemId: line.itemCode, siteId: header.siteCode, actorId: actor.id, quantity, pieceDelta: null } });
+        const movement = await tx.stockMovement.create({ data: { companyId: user.companyId, itemId: line.itemCode, siteId: header.siteCode, actorId: actor.id, quantity, pieceDelta: null, movementType: "COUNT_ADJUSTMENT", reasonCode: reason.reasonCode, reasonNote: reason.note } });
         await tx.stockCountAdjustment.create({ data: { approvalId: approval.id, countLineId: line.id, movementId: movement.id, varianceBaseQuantity: quantity, ...reason } });
       }
       return blindCount(tx, id, user.companyId);

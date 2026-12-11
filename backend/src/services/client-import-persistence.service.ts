@@ -95,7 +95,7 @@ export async function persistClientImport(principal: Principal, request: Request
         const movementIds:string[] = [];
         for (const b of row.openingBalances) {
           if (!b.shouldPost) continue;
-          const m = await tx.stockMovement.create({data:{companyId,itemId:product.code,siteId:b.siteCode,quantity:b.baseQuantity,pieceDelta:b.pieceCount===null?null:BigInt(b.pieceCount),actorId},select:{id:true}});
+          const m = await tx.stockMovement.create({data:{companyId,itemId:product.code,siteId:b.siteCode,quantity:b.baseQuantity,pieceDelta:b.pieceCount===null?null:BigInt(b.pieceCount),actorId,movementType:"OPENING_STOCK",reasonCode:"CLIENT_OPENING_IMPORT"},select:{id:true}});
           movementIds.push(m.id); insertedMovements++;
         }
         manifest.push({rowNumber:row.rowNumber,productId:stored.id,movementIds});

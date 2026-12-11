@@ -177,7 +177,7 @@ router.post("/", requireAuth, async (req, res): Promise<void> => {
       for (const line of prepared) {
         const movement = await tx.stockMovement.create({ data: {
           companyId: user.companyId, itemId: line.itemId, siteId: site.code,
-          quantity: formatBaseMilli(line.delta), actorId: receiver.id, pieceDelta: line.pieceCount,
+          quantity: formatBaseMilli(line.delta), actorId: receiver.id, pieceDelta: line.pieceCount, movementType: "RECEIPT", reasonCode: "PURCHASE_RECEIPT",
         } });
         await tx.receiptLine.create({ data: {
           receiptId: receipt.id, purchaseOrderLineId: line.original.id, movementId: movement.id,

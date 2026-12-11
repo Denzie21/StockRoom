@@ -64,7 +64,7 @@ steelRegradeRoutes.post("/", requireAuth, async (req, res): Promise<void> => {
       if ((available - amount === 0n) !== (availablePieces - pieceCount === 0n)) throw new GradeError(409, "Remaining weight and pieces must reconcile together");
       const baseQuantity = formatBaseMilli(amount), deduction = formatBaseMilli(-amount);
       try { legacyQuantity(deduction); legacyQuantity(formatBaseMilli(available - amount)); } catch { throw new GradeError(409, "Ledger compatibility range exceeded"); }
-      const movement = await tx.stockMovement.create({ data: { companyId: user.companyId, itemId: product.code, siteId: site.code, actorId: actor.id, quantity: deduction, pieceDelta: -pieceCount } });
+      const movement = await tx.stockMovement.create({ data: { companyId: user.companyId, itemId: product.code, siteId: site.code, actorId: actor.id, quantity: deduction, pieceDelta: -pieceCount, movementType: "REGRADE", reasonCode: "STEEL_REGRADING", reasonNote: reason } });
       return tx.steelStockRegrade.create({ data: { companyId: user.companyId, productId: product.id, siteId: site.id, itemCode: product.code, siteCode: site.code, createdById: actor.id, movementId: movement.id, toGrade, reference, reason, unitCode, enteredQuantity: quantity, baseUnit: product.baseUnit, baseQuantity, pieceCount, ratioNumerator: ratio.numerator, ratioDenominator: ratio.denominator } });
     }, { isolationLevel: "ReadCommitted", maxWait: 10000, timeout: 25000 });
     res.set("Cache-Control", "no-store").status(201).json({ regrade: serialize(result) });

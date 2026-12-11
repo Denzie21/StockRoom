@@ -79,7 +79,7 @@ async function appendChecked(tx: Prisma.TransactionClient, companyId: string, it
     if (error instanceof UnitConversionError || error instanceof RangeError) throw new TransferError(409, "Stock exceeds ledger compatibility range");
     throw error;
   }
-  return tx.stockMovement.create({ data: { companyId, itemId, siteId, actorId, quantity, pieceDelta } });
+  return tx.stockMovement.create({ data: { companyId, itemId, siteId, actorId, quantity, pieceDelta, movementType: delta < 0n ? "TRANSFER_OUT" : "TRANSFER_IN", reasonCode: delta < 0n ? "TRANSFER_DISPATCH" : "TRANSFER_RECEIPT" } });
 }
 const options = { isolationLevel: "ReadCommitted" as const, maxWait: 10000, timeout: 25000 };
 async function loadTransfer(tx: Prisma.TransactionClient, id: string) {
