@@ -113,3 +113,47 @@ export async function processClientImportBatch(p:Principal,manifestId:string,ind
   // A previously committed prefix cannot disappear because batch audits are immutable.
   return persistClientImport(p,batch);
 }
+
+
+export async function getClientImportPlanningPolicy(
+  p: Principal,
+  siteCodes: string[],
+  maxRowsPerBatch: number
+) {
+  checkPrincipal(p);
+
+  if (
+    !Array.isArray(siteCodes) ||
+    siteCodes.length > 128 ||
+    siteCodes.some(code =>
+      typeof code !== "string" ||
+      !code.trim() ||
+      code.length > 1000
+    ) ||
+    new Set(siteCodes).size !== siteCodes.length ||
+    !Number.isSafeInteger(maxRowsPerBatch) ||
+    maxRowsPerBatch < 1 ||
+    maxRowsPerBatch > 200
+  ) {
+    throw new ClientImportManifestError(
+      "INVALID_INPUT",
+      "Invalid import planning policy"
+    );
+  }
+
+  return prisma.$transaction(async tx => {
+    await authorize(tx, p, siteCodes);
+
+    const activeSiteCount = await tx.site.count({
+      where: {
+        companyId: p.companyId,
+        isActive: true
+      }
+    });
+
+    return {
+      maxRowsPerBatch,
+      activeSiteCount
+    };
+  }, readOptions);
+}

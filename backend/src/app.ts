@@ -23,6 +23,8 @@ import { steelRegradeRoutes, steelStockGradeRoutes } from "./routes/steel-stock-
 
 import { clientImportRoutes } from "./routes/client-import.routes";
 
+import { clientImportWorkbookRoutes } from "./routes/client-import-workbook.routes";
+
 const app = express();
 
 // ============================================
@@ -136,6 +138,7 @@ app.use("/api/health", healthRoutes);
 if (teamApiEnabled) {
   app.use("/api/auth", authRoutes);
 
+  app.use("/api/v1/imports", clientImportWorkbookRoutes);
   app.use("/api/v1/imports", clientImportRoutes);
 
   app.use("/api", movementRoutes);
