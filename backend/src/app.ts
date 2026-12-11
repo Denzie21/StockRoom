@@ -6,6 +6,7 @@ import { env } from "./config/env";
 
 import healthRoutes from "./routes/health.routes";
 import authRoutes from "./routes/auth.routes";
+import userAdministrationRoutes from "./routes/user-administration.routes";
 import movementRoutes from "./routes/movement.routes";
 import productRoutes from "./routes/product.routes";
 import productMovementRoutes from "./routes/product-movement.routes";
@@ -139,6 +140,13 @@ app.use("/api/v1/health", healthRoutes);
 if (teamApiEnabled) {
   app.use("/api/auth", authRoutes);
   app.use("/api/v1/auth", authRoutes);
+  app.use("/api/v1", (req, res, next) => {
+    if (/^\/(?:users|sites)(?:\/|$)/.test(req.path)) {
+      userAdministrationRoutes(req, res, next);
+      return;
+    }
+    next();
+  });
 
   app.use("/api/v1/imports", clientImportWorkbookRoutes);
   app.use("/api/v1/imports", clientImportRoutes);
