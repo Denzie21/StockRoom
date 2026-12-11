@@ -76,7 +76,7 @@ test("count approvals enforce exact variance limits and append audited adjustmen
     const yt = await login(sender), ct = await login(counter), mt = await login(manager);
     const at = await login(admin), ut = await login(unassigned), vt = await login(viewer), ft = await login(outsider);
     async function move(productId: string, quantity: string, unitCode = "KG", token = yt, siteId = a.code) {
-      const result = await request("/v1/movements", token, { productId, siteId, quantity, unitCode });
+      const result = await request("/v1/movements", token, { productId, siteId, quantity, reasonCode: quantity.startsWith("-") ? "STOCK_ISSUED" : "STOCK_RECEIVED", unitCode });
       assert.equal(result.status, 201, "Stock movement prerequisite must succeed");
     }
     await move(product.id, "100");

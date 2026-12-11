@@ -518,7 +518,8 @@ test(
         productId: historyProduct.id,
         siteId: siteA.code,
         quantity: "25.000",
-        unitCode: "KG"
+        unitCode: "KG",
+        reasonCode: "STOCK_RECEIVED"
       };
 
       assert.equal(

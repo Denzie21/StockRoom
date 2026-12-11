@@ -75,7 +75,7 @@ test("stock grades separate good stock from seconds and scrap without allowing d
     const st = await login(sender), rt = await login(receiver), ot = await login(other), vt = await login(viewer), ft = await login(outsider);
     const showroomToken = await login(showroom), yardToken = await login(yard);
     async function seed(token: string, productId: string, siteId: string, quantity: string) {
-      const result = await request("/v1/movements", token, { productId, siteId, quantity, unitCode: "KG" });
+      const result = await request("/v1/movements", token, { productId, siteId, quantity, reasonCode: quantity.startsWith("-") ? "STOCK_ISSUED" : "STOCK_RECEIVED", unitCode: "KG" });
       assert.equal(result.status, 201, "Opening stock prerequisite must succeed");
     }
     await seed(st, product.id, a.code, "100");
@@ -183,7 +183,7 @@ test("stock grades separate good stock from seconds and scrap without allowing d
     }
     assert.equal((await regrade(input("81", "SECONDS"))).status, 409);
     // Ordinary movements and transfers may only consume the good balance, not the damaged buckets.
-    const move = (quantity: string, productId = product.id) => request("/v1/movements", st, { productId, siteId: a.code, quantity, unitCode: "KG" });
+    const move = (quantity: string, productId = product.id) => request("/v1/movements", st, { productId, siteId: a.code, quantity, reasonCode: quantity.startsWith("-") ? "STOCK_ISSUED" : "STOCK_RECEIVED", unitCode: "KG" });
     assert.equal((await move("-81")).status, 409);
     assert.equal((await request("/v1/transfers", st, { sourceSiteId: a.code, destinationSiteId: b.code, lines: [{ productId: product.id, quantity: "81", unitCode: "KG" }] })).status, 409);
     assert.equal((await move("-5")).status, 201);

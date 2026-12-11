@@ -69,7 +69,7 @@ test("concurrent counts and stock movements preserve the ledger without freezing
     const yt = await login(sender), ct = await login(counter), mt = await login(manager);
     const vt = await login(viewer), at = await login(admin);
     async function move(productId: string, quantity: string, unitCode = "KG", token = yt, siteId = a.code) {
-      const result = await request("/v1/movements", token, { productId, siteId, quantity, unitCode });
+      const result = await request("/v1/movements", token, { productId, siteId, quantity, reasonCode: quantity.startsWith("-") ? "STOCK_ISSUED" : "STOCK_RECEIVED", unitCode });
       assert.equal(result.status, 201, "Stock movement prerequisite must succeed");
     }
     await move(product.id, "100");
@@ -130,7 +130,7 @@ test("concurrent counts and stock movements preserve the ledger without freezing
     await submit(race, "99.100");
     const [decision, issue] = await Promise.all([
       approve(race),
-      request("/v1/movements", yt, { productId: product.id, siteId: a.code, quantity: "-2", unitCode: "KG" }),
+      request("/v1/movements", yt, { productId: product.id, siteId: a.code, quantity: "-2", reasonCode: "STOCK_ISSUED", unitCode: "KG" }),
     ]);
     assert.equal(issue.status, 201, "Ordinary issue must not be blocked by an active count");
     assert.ok([200, 409].includes(decision.status), `Unexpected approval status ${decision.status}`);

@@ -298,6 +298,58 @@ test(
         "PASS: Movement classification and reason validation"
       );
 
+      // R10: Mandatory transaction reason.
+      const reasonScope = {
+        companyId: companyA.id,
+        itemId: product.code,
+        siteId: siteA.code
+      };
+
+      const beforeMissingReason =
+        await prisma.stockMovement.count({
+          where: reasonScope
+        });
+
+      for (const invalidReason of [
+        { reasonCode: undefined },
+        { reasonCode: null },
+        { reasonCode: "" },
+        { reasonCode: "   " },
+        {
+          reasonCode: undefined,
+          reasonNote: "Note without a reason code"
+        }
+      ]) {
+
+        const rejected = await request(
+          "POST",
+          "/movements",
+          st,
+          {
+            ...movementPayload,
+            ...invalidReason
+          }
+        );
+
+        assert.equal(
+          rejected.status,
+          400,
+          "New stock movement without a valid reason must be refused"
+        );
+      }
+
+      assert.equal(
+        await prisma.stockMovement.count({
+          where: reasonScope
+        }),
+        beforeMissingReason,
+        "Rejected transactions must not modify the ledger"
+      );
+
+      console.log(
+        "PASS: Mandatory transaction reasons enforced"
+      );
+
       const reversalPath =
         `/movements/${originalId}/reverse`;
 

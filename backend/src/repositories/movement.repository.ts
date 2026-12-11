@@ -80,10 +80,12 @@ function parseMovementAudit(
   }
 
   if (
-    data.reasonCode === undefined &&
-    data.reasonNote === undefined
+    data.reasonCode === undefined
   ) {
-    return legacy;
+    throw new ProductMovementError(
+      400,
+      "Movement reason is required"
+    );
   }
 
   if (

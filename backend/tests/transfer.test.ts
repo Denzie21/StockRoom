@@ -76,7 +76,7 @@ test("transfers reconcile source, in-transit and destination stock without dupli
     }
     const st = await login(sender), rt = await login(receiver), ot = await login(other), vt = await login(viewer), ft = await login(outsider);
     async function seed(token: string, productId: string, siteId: string, quantity: string) {
-      const result = await request("/v1/movements", token, { productId, siteId, quantity, unitCode: "KG" });
+      const result = await request("/v1/movements", token, { productId, siteId, quantity, reasonCode: quantity.startsWith("-") ? "STOCK_ISSUED" : "STOCK_RECEIVED", unitCode: "KG" });
       assert.equal(result.status, 201, "Opening stock prerequisite must succeed");
     }
     await seed(st, product.id, a.code, "100");

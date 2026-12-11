@@ -73,7 +73,7 @@ test("steel transfers reconcile measured weight and pieces and require a supervi
     }
     const st = await login(sender), rt = await login(receiver), ot = await login(other), vt = await login(viewer), ft = await login(outsider), at = await login(admin);
     async function seed(token: string, productId: string, siteId: string, quantity: string, pieceDelta: string) {
-      const result = await request("/v1/movements", token, { productId, siteId, quantity, unitCode: "KG", pieceDelta });
+      const result = await request("/v1/movements", token, { productId, siteId, quantity, reasonCode: quantity.startsWith("-") ? "STOCK_ISSUED" : "STOCK_RECEIVED", unitCode: "KG", pieceDelta });
       assert.equal(result.status, 201, "Opening stock prerequisite must succeed");
     }
     await seed(st, product.id, a.code, "2000", "201");

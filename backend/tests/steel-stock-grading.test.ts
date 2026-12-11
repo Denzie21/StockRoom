@@ -75,7 +75,7 @@ test("steel regrading conserves weight and pieces and excludes damaged steel fro
     const st = await login(sender), rt = await login(receiver), ot = await login(other), vt = await login(viewer), ft = await login(outsider);
     const showroomToken = await login(showroom), yardToken = await login(yard);
     async function seed(token: string, productId: string, siteId: string, quantity: string, pieceDelta: string) {
-      const response = await request("/v1/movements", token, { productId, siteId, quantity, unitCode: "KG", pieceDelta });
+      const response = await request("/v1/movements", token, { productId, siteId, quantity, reasonCode: quantity.startsWith("-") ? "STOCK_ISSUED" : "STOCK_RECEIVED", unitCode: "KG", pieceDelta });
       assert.equal(response.status, 201, "Measured opening stock prerequisite must succeed");
     }
     await seed(st, product.id, a.code, "1000", "100");
@@ -87,7 +87,7 @@ test("steel regrading conserves weight and pieces and excludes damaged steel fro
     });
     const regrade = (data: Record<string, unknown>, token: string | null = st) => request("/v1/steel-regrades", token, data);
     const gradeStock = (productId = product.id, siteId = a.code, token: string | null = vt) => request(`/v1/steel-stock-grades?${new URLSearchParams({ productId, siteId })}`, token);
-    const move = (quantity: string, pieceDelta: string, productId = product.id) => request("/v1/movements", st, { productId, siteId: a.code, quantity, unitCode: "KG", pieceDelta });
+    const move = (quantity: string, pieceDelta: string, productId = product.id) => request("/v1/movements", st, { productId, siteId: a.code, quantity, reasonCode: quantity.startsWith("-") ? "STOCK_ISSUED" : "STOCK_RECEIVED", unitCode: "KG", pieceDelta });
     const first = await regrade({ ...input("125.500", "12", "SECONDS"), companyId: foreign.id, actorId: viewer.id });
     assert.equal(first.status, 201, "Authorized dual-tracked steel regrade endpoint must exist and succeed");
     const firstId = first.body.regrade.id as string;

@@ -77,7 +77,7 @@ test("showroom requests do not reserve stock and can be dispatched exactly once 
     const st = await login(sender), rt = await login(receiver), ot = await login(other), vt = await login(viewer), ft = await login(outsider);
     const mt = await login(manager), sst = await login(showroomStaff), wmt = await login(wrongManager), fmt = await login(foreignManager);
     async function seed(token: string, productId: string, siteId: string, quantity: string) {
-      const result = await request("/v1/movements", token, { productId, siteId, quantity, unitCode: "KG" });
+      const result = await request("/v1/movements", token, { productId, siteId, quantity, reasonCode: quantity.startsWith("-") ? "STOCK_ISSUED" : "STOCK_RECEIVED", unitCode: "KG" });
       assert.equal(result.status, 201, "Opening stock prerequisite must succeed");
     }
     await seed(st, product.id, a.code, "100");

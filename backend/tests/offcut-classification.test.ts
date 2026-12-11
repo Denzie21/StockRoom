@@ -73,6 +73,17 @@ test("offcut classification preserves exact material thresholds and excludes scr
     const viewerToken = await login(viewer.email, viewer.id);
     const foreignToken = await login(foreignUser.email, foreignUser.id);
     async function post(data: Record<string, unknown>, auth: string | null = token, path = "/v1/movements") {
+      // R10: Explicit audit reasons for synthetic movement fixtures.
+      if (path === "/v1/movements") {
+        data = {
+          reasonCode:
+            typeof data.quantity === "string" &&
+            data.quantity.startsWith("-")
+              ? "STOCK_ISSUED"
+              : "STOCK_RECEIVED",
+          ...data
+        };
+      }
       const response = await fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json", ...(auth ? { Authorization: `Bearer ${auth}` } : {}) }, body: JSON.stringify(data), signal: AbortSignal.timeout(30000) });
       const raw = await response.text();
       return { status: response.status, body: response.headers.get("content-type")?.includes("application/json") ? JSON.parse(raw) : null };

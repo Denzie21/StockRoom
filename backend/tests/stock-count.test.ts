@@ -72,14 +72,14 @@ test("scoped blind counts capture physical quantities without changing inventory
     }
     const st = await login(sender), rt = await login(receiver), vt = await login(viewer), ft = await login(outsider);
     async function seed(token: string, productId: string, siteId: string, quantity: string) {
-      const result = await request("/v1/movements", token, { productId, siteId, quantity, unitCode: "KG" });
+      const result = await request("/v1/movements", token, { productId, siteId, quantity, reasonCode: quantity.startsWith("-") ? "STOCK_ISSUED" : "STOCK_RECEIVED", unitCode: "KG" });
       assert.equal(result.status, 201, "Opening stock prerequisite must succeed");
     }
     await seed(st, product.id, a.code, "100");
     await seed(rt, product.id, b.code, "10");
     await seed(ft, foreignProduct.id, f.code, "999");
     await seed(st, excludedProduct.id, a.code, "12");
-    const secondSeed = await request("/v1/movements", st, { productId: secondProduct.id, siteId: a.code, quantity: "3", unitCode: "PCS" });
+    const secondSeed = await request("/v1/movements", st, { productId: secondProduct.id, siteId: a.code, quantity: "3", reasonCode: "STOCK_RECEIVED", unitCode: "PCS" });
     assert.equal(secondSeed.status, 201);
     const input = { siteId: a.code, scopeType: "RACK", scopeLabel: "Synthetic rack A-01", productIds: [product.id, secondProduct.id] };
     const create = (token: string | null = st, data: Record<string, unknown> = input) => request("/v1/counts", token, data);

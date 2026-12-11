@@ -77,14 +77,14 @@ test("regrading requests enforce approval, exact quantity thresholds and atomic 
     const showroomToken = await login(showroom), yardToken = await login(yard);
     const mt = await login(manager);
     async function seed(token: string, productId: string, siteId: string, quantity: string) {
-      const result = await request("/v1/movements", token, { productId, siteId, quantity, unitCode: "KG" });
+      const result = await request("/v1/movements", token, { productId, siteId, quantity, reasonCode: quantity.startsWith("-") ? "STOCK_ISSUED" : "STOCK_RECEIVED", unitCode: "KG" });
       assert.equal(result.status, 201, "Opening stock prerequisite must succeed");
     }
     await seed(st, product.id, a.code, "300");
     await seed(rt, product.id, b.code, "10");
     await seed(ft, foreignProduct.id, f.code, "999");
     const boxProduct = await prisma.product.create({ data: { ...metadata, code: `BOX-${run}`, baseUnit: "BOX", companyId: company.id } });
-    assert.equal((await request("/v1/movements", st, { productId: boxProduct.id, siteId: a.code, quantity: "50", unitCode: "BOX" })).status, 201);
+    assert.equal((await request("/v1/movements", st, { productId: boxProduct.id, siteId: a.code, quantity: "50", reasonCode: "STOCK_RECEIVED", unitCode: "BOX" })).status, 201);
     const input = (quantity: string, toGrade: "SECONDS" | "SCRAP" = "SECONDS", reference = randomUUID()) => ({
       productId: product.id, siteId: a.code, quantity, unitCode: "KG", toGrade, reference,
       reason: "Synthetic damage inspection",
@@ -164,7 +164,7 @@ test("regrading requests enforce approval, exact quantity thresholds and atomic 
     assert.equal(posted.body.regrade.toGrade, "SECONDS");
     await verify("200.000", "100.000", "0.000", "300.000", 2);
     // Requests do not reserve good stock. Recheck at approval under the stock lock.
-    assert.equal((await request("/v1/movements", st, { productId: product.id, siteId: a.code, quantity: "-100", unitCode: "KG" })).status, 201);
+    assert.equal((await request("/v1/movements", st, { productId: product.id, siteId: a.code, quantity: "-100", reasonCode: "STOCK_ISSUED", unitCode: "KG" })).status, 201);
     assert.equal((await approve(aboveId)).status, 409);
     assert.equal((await get(aboveId)).body.request.status, "PENDING_APPROVAL");
     await verify("100.000", "100.000", "0.000", "200.000", 3);

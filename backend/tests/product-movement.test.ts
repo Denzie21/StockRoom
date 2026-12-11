@@ -72,6 +72,17 @@ test("product movements convert permitted units exactly and enforce company, sit
     }
     const payload = { productId: product.id, siteId: siteCode, quantity: "2.5", unitCode: "BAG" };
     async function post(data: Record<string, unknown>, auth: string | undefined = token, path = "/v1/movements") {
+      // R10: Explicit audit reasons for synthetic movement fixtures.
+      if (path === "/v1/movements") {
+        data = {
+          reasonCode:
+            typeof data.quantity === "string" &&
+            data.quantity.startsWith("-")
+              ? "STOCK_ISSUED"
+              : "STOCK_RECEIVED",
+          ...data
+        };
+      }
       const res = await fetch(`${base}${path}`, { method: "POST", headers: headers(auth), body: JSON.stringify(data), signal: AbortSignal.timeout(30000) });
       // The absent endpoint can respond with HTML during the TDD red phase.
       const raw = await res.text();

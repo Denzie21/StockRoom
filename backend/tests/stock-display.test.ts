@@ -101,7 +101,7 @@ test("stock lookup returns exact company-wide balances in selected units", { tim
     const viewerToken = await login(viewer.email, viewer.id);
     const foreignToken = await login(foreignUser.email, foreignUser.id);
     async function move(auth: string, productId: string, siteId: string, quantity: string) {
-      const response = await fetch(`${base}/v1/movements`, { method: "POST", headers: { Authorization: `Bearer ${auth}`, "Content-Type": "application/json" }, body: JSON.stringify({ productId, siteId, quantity, unitCode: "KG" }), signal: AbortSignal.timeout(30000) });
+      const response = await fetch(`${base}/v1/movements`, { method: "POST", headers: { Authorization: `Bearer ${auth}`, "Content-Type": "application/json" }, body: JSON.stringify({ productId, siteId, quantity, reasonCode: quantity.startsWith("-") ? "STOCK_ISSUED" : "STOCK_RECEIVED", unitCode: "KG" }), signal: AbortSignal.timeout(30000) });
       assert.equal(response.status, 201, await response.text());
     }
     // Use the verified movement API rather than bypassing authorization.

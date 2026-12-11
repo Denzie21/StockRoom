@@ -102,7 +102,7 @@ test("integrated damaged-stock reporting preserves grade quantities, historical 
     const steel = await prisma.product.create({ data: {...steelMeta, companyId: company.id} });
     const foreignSteel = await prisma.product.create({ data: {...steelMeta, companyId: foreign.id} });
     async function seed(token: string, productId: string, siteId: string, quantity: string, pieceDelta?: string) {
-      assert.equal((await request("/v1/movements", token, {productId, siteId, quantity, unitCode: "KG", ...(pieceDelta ? {pieceDelta} : {})})).status, 201);
+      assert.equal((await request("/v1/movements", token, {productId, siteId, quantity, reasonCode: quantity.startsWith("-") ? "STOCK_ISSUED" : "STOCK_RECEIVED", unitCode: "KG", ...(pieceDelta ? {pieceDelta} : {})})).status, 201);
     }
     await seed(st, steel.id, a.code, "100", "10");
     await seed(ot, steel.id, c.code, "20", "2");
