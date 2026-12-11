@@ -13,6 +13,7 @@ import {
 import type {
   StockMovement,
   StockOnHand,
+  MovementReasonCode,
 } from "../services/inventory.service";
 
 interface InventoryPanelProps {
@@ -44,6 +45,30 @@ export default function InventoryPanel({
 
   const [quantityInput, setQuantityInput] =
     useState("");
+
+  const [reasonCode, setReasonCode] =
+    useState<MovementReasonCode | "">("");
+
+  const [reasonNote, setReasonNote] =
+    useState("");
+
+  const validReason =
+    (
+      reasonCode === "OTHER" ||
+      (
+        movementType === "incoming" &&
+        reasonCode === "STOCK_RECEIVED"
+      ) ||
+      (
+        movementType === "outgoing" &&
+        reasonCode === "STOCK_ISSUED"
+      )
+    ) &&
+    reasonNote.trim().length <= 1000 &&
+    (
+      reasonCode !== "OTHER" ||
+      reasonNote.trim().length > 0
+    );
 
   const busy = loading || saving;
 
@@ -127,6 +152,8 @@ export default function InventoryPanel({
     setMovements([]);
     setQuantityInput("");
     setMovementType("incoming");
+    setReasonCode("");
+    setReasonNote("");
 
     try {
       await loadInventory(
@@ -176,6 +203,13 @@ export default function InventoryPanel({
       return;
     }
 
+    if (!reasonCode || !validReason) {
+      setError(
+        "Select a valid transaction reason and provide an explanation when required."
+      );
+      return;
+    }
+
     const signedQuantity =
       movementType === "incoming"
         ? quantity
@@ -193,11 +227,17 @@ export default function InventoryPanel({
         itemId: selectedItem,
         siteId: selectedSite,
         quantity: signedQuantity,
+        reasonCode,
+        ...(reasonNote.trim()
+          ? { reasonNote: reasonNote.trim() }
+          : {}),
       });
 
       recorded = true;
 
       setQuantityInput("");
+      setReasonCode("");
+      setReasonNote("");
 
       setSuccess(
         "Stock movement recorded successfully."
@@ -392,13 +432,15 @@ export default function InventoryPanel({
                   id="movement-type"
                   value={movementType}
                   disabled={busy || !scopeMatches}
-                  onChange={(event) =>
+                  onChange={(event) => {
                     setMovementType(
                       event.target.value === "outgoing"
                         ? "outgoing"
                         : "incoming"
-                    )
-                  }
+                    );
+                    setReasonCode("");
+                    setReasonNote("");
+                  }}
                 >
                   <option value="incoming">
                     Incoming stock
@@ -433,12 +475,70 @@ export default function InventoryPanel({
                 />
               </div>
 
+              <div>
+                <label htmlFor="movement-reason">
+                  Transaction reason
+                </label>
+
+                <select
+                  id="movement-reason"
+                  value={reasonCode}
+                  disabled={busy || !scopeMatches}
+                  onChange={(event) => {
+                    setReasonCode(
+                      event.target.value as MovementReasonCode | ""
+                    );
+                    setReasonNote("");
+                  }}
+                  required
+                >
+                  <option value="">
+                    Select a reason
+                  </option>
+
+                  {movementType === "incoming" ? (
+                    <option value="STOCK_RECEIVED">
+                      Stock received
+                    </option>
+                  ) : (
+                    <option value="STOCK_ISSUED">
+                      Stock issued
+                    </option>
+                  )}
+
+                  <option value="OTHER">
+                    Other - documented reason
+                  </option>
+                </select>
+              </div>
+
+              {reasonCode === "OTHER" && (
+                <div>
+                  <label htmlFor="movement-reason-note">
+                    Reason explanation
+                  </label>
+
+                  <input
+                    id="movement-reason-note"
+                    value={reasonNote}
+                    maxLength={1000}
+                    disabled={busy || !scopeMatches}
+                    onChange={(event) =>
+                      setReasonNote(event.target.value)
+                    }
+                    placeholder="Explain the transaction"
+                    required
+                  />
+                </div>
+              )}
+
               <button
                 type="submit"
                 className="inventory-button"
                 disabled={
                   busy ||
                   !validQuantity ||
+                  !validReason ||
                   !scopeMatches
                 }
               >
@@ -491,6 +591,8 @@ export default function InventoryPanel({
                     <th>Site</th>
                     <th>Movement</th>
                     <th>Quantity</th>
+                    <th>Transaction type</th>
+                    <th>Reason</th>
                     <th>Actor ID</th>
                     <th>Recorded at</th>
                   </tr>
@@ -527,6 +629,17 @@ export default function InventoryPanel({
                           ? "+"
                           : ""}
                         {movement.quantity}
+                      </td>
+
+                      <td>{movement.movementType}</td>
+
+                      <td>
+                        {movement.reasonCode ??
+                          "Historical reason unavailable"}
+
+                        {movement.reasonNote && (
+                          <div>{movement.reasonNote}</div>
+                        )}
                       </td>
 
                       <td>{movement.actorId}</td>

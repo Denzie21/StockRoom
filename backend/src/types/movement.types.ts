@@ -5,6 +5,8 @@ export interface CreateMovementInput {
   siteId: string;
   quantity: number;
   actorId: string;
+  reasonCode?: unknown;
+  reasonNote?: unknown;
 }
 
 export interface StockScope {

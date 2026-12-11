@@ -78,6 +78,8 @@ export const movementService = {
       siteId,
       actorId,
       quantity: data.quantity,
+      reasonCode: data.reasonCode,
+      reasonNote: data.reasonNote,
     };
 
     return movementRepository.create(movement);

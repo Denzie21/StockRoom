@@ -69,15 +69,7 @@ function parseMovementAudit(
   data: CreateMovementInput | ProductMovementInput,
   delta: bigint
 ) {
-  const legacy = {
-    movementType: "LEGACY_UNCLASSIFIED",
-    reasonCode: null,
-    reasonNote: null
-  };
 
-  if (!("productId" in data)) {
-    return legacy;
-  }
 
   if (
     data.reasonCode === undefined

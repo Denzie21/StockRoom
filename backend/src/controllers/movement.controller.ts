@@ -56,6 +56,8 @@ export async function createMovement(
         itemId: req.body?.itemId,
         siteId: req.body?.siteId,
         quantity: req.body?.quantity,
+        reasonCode: req.body?.reasonCode,
+        reasonNote: req.body?.reasonNote,
 
         // Never trust a client-supplied actor ID.
         actorId: user.id,

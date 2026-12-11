@@ -11,6 +11,9 @@ export interface StockMovement {
   quantity: number;
   actorId: string;
   createdAt: string;
+  movementType: string;
+  reasonCode: string | null;
+  reasonNote: string | null;
 }
 
 export interface StockOnHand {
@@ -19,10 +22,17 @@ export interface StockOnHand {
   quantity: number;
 }
 
+export type MovementReasonCode =
+  | "STOCK_RECEIVED"
+  | "STOCK_ISSUED"
+  | "OTHER";
+
 export interface CreateMovementInput {
   itemId: string;
   siteId: string;
   quantity: number;
+  reasonCode: MovementReasonCode;
+  reasonNote?: string;
 }
 
 export class SessionExpiredError extends Error {

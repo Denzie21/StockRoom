@@ -64,7 +64,7 @@ test("site assignment limits writes while company stock remains visible and view
       return (await res.json()).quantity;
     }
     async function move(token: string, siteId: string) {
-      const res = await fetch(`${base}/movements`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ itemId, siteId, quantity: -3, role: "ADMINISTRATOR", companyId: company.id }), signal: AbortSignal.timeout(15000) });
+      const res = await fetch(`${base}/movements`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ itemId, siteId, quantity: -3, reasonCode: "STOCK_ISSUED", role: "ADMINISTRATOR", companyId: company.id }), signal: AbortSignal.timeout(15000) });
       await res.text();
       return res.status;
     }

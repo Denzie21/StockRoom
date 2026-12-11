@@ -98,7 +98,7 @@ test("decimal ledger stores exact thousandths and preserves legacy movement beha
     }
     async function move(quantity: number) {
       const res = await fetch(`${base}/movements`, {
-        method: "POST", headers, body: JSON.stringify({ itemId, siteId, quantity }),
+        method: "POST", headers, body: JSON.stringify({ itemId, siteId, quantity, reasonCode: quantity < 0 ? "STOCK_ISSUED" : "STOCK_RECEIVED" }),
         signal: AbortSignal.timeout(30000),
       });
       return { status: res.status, body: await res.json() };

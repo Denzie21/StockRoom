@@ -73,7 +73,7 @@ test("stock never becomes negative under 50 simultaneous issues", { timeout: 120
     async function movement(quantity: number): Promise<number> {
       const response = await fetch(`${baseUrl}/movements`, {
         method: "POST", headers,
-        body: JSON.stringify({ itemId, siteId, quantity }),
+        body: JSON.stringify({ itemId, siteId, quantity, reasonCode: quantity < 0 ? "STOCK_ISSUED" : "STOCK_RECEIVED" }),
         signal: AbortSignal.timeout(60000),
       });
       await response.text();

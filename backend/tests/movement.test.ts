@@ -193,6 +193,9 @@ async function appendMovement(
         siteId,
         quantity,
         actorId,
+        reasonCode: quantity < 0
+          ? "STOCK_ISSUED"
+          : "STOCK_RECEIVED",
       }),
     }
   );
@@ -812,6 +815,115 @@ test("enforces CORS and request size restrictions", async () => {
 
   assert.equal(oversized.status, 413);
   await oversized.text();
+});
+
+// R10: Legacy mandatory transaction reasons.
+test("legacy movements require valid audit reasons and preserve the ledger", async () => {
+  const { itemId, siteId } = createScope();
+
+  const scope = {
+    companyId,
+    itemId,
+    siteId
+  };
+
+  async function post(data: Record<string, unknown>) {
+    const response = await fetch(`${baseUrl}/movements`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({
+        itemId,
+        siteId,
+        quantity: 20,
+        ...data
+      })
+    });
+
+    return {
+      status: response.status,
+      body: await response.json()
+    };
+  }
+
+  for (const invalid of [
+    {},
+    { reasonCode: null },
+    { reasonCode: "" },
+    { reasonCode: "INVALID_REASON" },
+    { reasonCode: "OTHER" },
+    { reasonCode: "STOCK_ISSUED" }
+  ]) {
+    const rejected = await post(invalid);
+
+    assert.equal(
+      rejected.status,
+      400,
+      "Legacy movements require a valid audit reason"
+    );
+  }
+
+  assert.equal(
+    await prisma.stockMovement.count({ where: scope }),
+    0,
+    "Rejected transactions must not modify inventory"
+  );
+
+  const addition = await post({
+    reasonCode: "STOCK_RECEIVED"
+  });
+
+  assert.equal(addition.status, 201);
+
+  const deduction = await post({
+    quantity: -5,
+    reasonCode: "STOCK_ISSUED"
+  });
+
+  assert.equal(deduction.status, 201);
+
+  const correction = await post({
+    quantity: -2,
+    reasonCode: "OTHER",
+    reasonNote: "Synthetic documented adjustment"
+  });
+
+  assert.equal(correction.status, 201);
+
+  const stored = await prisma.stockMovement.findMany({
+    where: scope
+  });
+
+  assert.equal(stored.length, 3);
+
+  for (const entry of stored) {
+    assert.equal(entry.companyId, companyId);
+    assert.equal(entry.actorId, userId);
+
+    assert.equal(
+      entry.movementType,
+      Number(entry.quantity) > 0
+        ? "MANUAL_IN"
+        : "MANUAL_OUT"
+    );
+
+    assert.ok(entry.reasonCode);
+    assert.ok(entry.createdAt);
+  }
+
+  const other = stored.find(
+    entry => entry.reasonCode === "OTHER"
+  );
+
+  assert.equal(
+    other?.reasonNote,
+    "Synthetic documented adjustment"
+  );
+
+  assert.equal(await getStock(itemId, siteId), 13);
+
+  console.log("PASS: Legacy mandatory transaction reasons");
+  console.log("PASS: Legacy rejected requests preserve ledger");
+  console.log("PASS: Legacy audited closing balance 13");
 });
 
 // TEST 19

@@ -197,7 +197,7 @@ test("a company A user cannot read company B stock", { timeout: 120_000 }, async
     const write = await fetch(`${baseUrl}/movements`, {
       method: "POST",
       headers: { ...headersA, "Content-Type": "application/json" },
-      body: JSON.stringify({ itemId: itemB, siteId, quantity: 7, companyId: companyB, actorId: userB }),
+      body: JSON.stringify({ itemId: itemB, siteId, quantity: 7, reasonCode: "STOCK_RECEIVED", companyId: companyB, actorId: userB }),
     });
     assert.equal(write.status, 201);
     const written = await write.json();
