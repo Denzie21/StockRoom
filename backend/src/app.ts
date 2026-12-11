@@ -130,6 +130,7 @@ app.get("/", (_req, res) => {
 // ============================================
 
 app.use("/api/health", healthRoutes);
+app.use("/api/v1/health", healthRoutes);
 
 // ============================================
 // 7. PROTECTED APPLICATION ENDPOINTS
@@ -137,6 +138,7 @@ app.use("/api/health", healthRoutes);
 
 if (teamApiEnabled) {
   app.use("/api/auth", authRoutes);
+  app.use("/api/v1/auth", authRoutes);
 
   app.use("/api/v1/imports", clientImportWorkbookRoutes);
   app.use("/api/v1/imports", clientImportRoutes);

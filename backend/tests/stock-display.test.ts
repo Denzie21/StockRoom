@@ -80,8 +80,17 @@ test("stock lookup returns exact company-wide balances in selected units", { tim
     server = app.listen(0, "127.0.0.1");
     await once(server, "listening");
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+    for (const path of ["/health", "/v1/health"]) {
+      const health = await fetch(`${base}${path}`, {
+        signal: AbortSignal.timeout(15000),
+      });
+      assert.equal(health.status, 200);
+      await health.json();
+    }
+    console.log("PASS: Legacy and versioned health endpoints");
+
     async function login(email: string, expectedId: string): Promise<string> {
-      const response = await fetch(`${base}/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }), signal: AbortSignal.timeout(15000) });
+      const response = await fetch(`${base}/v1/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }), signal: AbortSignal.timeout(15000) });
       assert.equal(response.status, 200);
       const body = await response.json();
       assert.equal(body.user.id, expectedId);
