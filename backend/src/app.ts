@@ -21,6 +21,8 @@ import { regradeRoutes, stockGradeRoutes, regradeRequestRoutes } from "./routes/
 import { receiptCostRoutes, damagedStockRoutes, regradeCostAllocationRoutes } from "./routes/receipt-cost.routes";
 import { steelRegradeRoutes, steelStockGradeRoutes } from "./routes/steel-stock-grading.routes";
 
+import { clientImportRoutes } from "./routes/client-import.routes";
+
 const app = express();
 
 // ============================================
@@ -133,6 +135,8 @@ app.use("/api/health", healthRoutes);
 
 if (teamApiEnabled) {
   app.use("/api/auth", authRoutes);
+
+  app.use("/api/v1/imports", clientImportRoutes);
 
   app.use("/api", movementRoutes);
   app.use("/api/v1/products", productRoutes);
