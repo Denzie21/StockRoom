@@ -5,7 +5,7 @@ import { persistClientImport, type ClientImportResult } from "./client-import-pe
 import { previewClientImport, type ImportPreview } from "./client-import-preview.service";
 
 type Principal = {companyId:string; actorId:string};
-type Options = {maxRowsPerBatch:number};
+type Options = {maxRowsPerBatch:number;expectedPlanSha256?:string};
 type Manifest = Prisma.ClientImportManifestGetPayload<{}>;
 export type ClientImportState = {
   manifestId:string; sourceSha256:string; planSha256:string;
@@ -79,6 +79,9 @@ export async function registerClientImport(p:Principal,request:ImportPlanRequest
       siteCodes=(request.staging as {siteCodes:string[]}).siteCodes.slice();
     }catch(e){throw new ClientImportManifestError("INVALID_INPUT",e instanceof Error?e.message:"Invalid staging plan");}
     await authorize(tx,p,siteCodes);
+    if(options.expectedPlanSha256!==undefined &&
+       options.expectedPlanSha256!==plan.planSha256)
+      conflict("Approved plan fingerprint does not match server plan");
     const existing=await tx.clientImportManifest.findUnique({where:{companyId_sourceSha256:{companyId:p.companyId,sourceSha256:plan.sourceSha256}}});
     if(existing){
       if(existing.planSha256!==plan.planSha256) conflict("Source already registered with a different plan");
