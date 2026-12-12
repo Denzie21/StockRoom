@@ -85,8 +85,11 @@ const options = { isolationLevel: "ReadCommitted" as const, maxWait: 10000, time
 async function loadTransfer(tx: Prisma.TransactionClient, id: string) {
   const result = await tx.transfer.findUniqueOrThrow({ where: { id }, include: { receipt: true, shortfallClosure: true, lines: { orderBy: { productId: "asc" }, include: { receiptLine: true } } } });
   const hasShortfall = result.lines.some(line => line.receiptLine?.shortfallBaseQuantity.gt(0) || (line.receiptLine?.shortfallPieceCount ?? 0n) > 0n);
-  const status = !result.receipt ? "DISPATCHED" : hasShortfall ? (result.shortfallClosure ? "SHORTFALL_CLOSED" : "SHORTFALL_OPEN") : "RECEIVED";
-  return { ...result, status, lines: result.lines.map(({ receiptLine, ...line }) => ({ ...line,
+  const status = result.status === "RECEIVED" && hasShortfall
+    ? (result.shortfallClosure ? "SHORTFALL_CLOSED" : "SHORTFALL_OPEN")
+    : result.status;
+
+  return { ...result, lifecycleStatus: result.status, status, lines: result.lines.map(({ receiptLine, ...line }) => ({ ...line,
     numerator: line.numerator.toString(), denominator: line.denominator.toString(), dispatchedBaseQuantity: line.dispatchedBaseQuantity.toFixed(3),
     dispatchedPieceCount: line.dispatchedPieceCount?.toString() ?? null,
     receivedPieceCount: receiptLine?.receivedPieceCount?.toString() ?? null,
@@ -106,19 +109,149 @@ function sendError(error: unknown, res: import("express").Response) {
   res.status(500).json({ error: "Internal server error" });
 }
 
-router.post("/", requireAuth, async (req, res): Promise<void> => {
+router.post("/drafts", requireAuth, async (req, res): Promise<void> => {
   try {
     const { user } = getAuthContext(res);
     const input = object(req.body);
-    const sourceCode = identifier(input.sourceSiteId, "source site code");
-    const destinationCode = identifier(input.destinationSiteId, "destination site code");
-    if (sourceCode === destinationCode) throw new TransferError(400, "Sites must differ");
-    const lines = parseLines(input.lines, "productId");
+
+    const sourceCode = identifier(
+      input.sourceSiteId,
+      "source site code"
+    );
+
+    const destinationCode = identifier(
+      input.destinationSiteId,
+      "destination site code"
+    );
+
+    if (sourceCode === destinationCode) {
+      throw new TransferError(400, "Sites must differ");
+    }
+
+    if (input.lines !== undefined) {
+      throw new TransferError(
+        400,
+        "Provide item lines when dispatching the draft"
+      );
+    }
+
     const transfer = await prisma.$transaction(async tx => {
+      const sites = await tx.site.findMany({
+        where: {
+          companyId: user.companyId,
+          isActive: true,
+          code: {
+            in: [sourceCode, destinationCode]
+          }
+        }
+      });
+
+      const source = sites.find(s => s.code === sourceCode);
+      const destination = sites.find(s => s.code === destinationCode);
+
+      if (!source || !destination) {
+        throw new TransferError(404, "Site not found");
+      }
+
+      await authorize(
+        tx,
+        user.companyId,
+        user.id,
+        source.id
+      );
+
+      const header = await tx.transfer.create({
+        data: {
+          companyId: user.companyId,
+          sourceSiteId: source.id,
+          destinationSiteId: destination.id,
+          sourceCode,
+          destinationCode,
+          status: "DRAFT",
+          dispatchedById: null
+        }
+      });
+
+      return loadTransfer(tx, header.id);
+    }, options);
+
+    res.status(201).json({ transfer });
+
+  } catch (error) {
+    sendError(error, res);
+  }
+});
+
+router.post(["/", "/:id/dispatch"], requireAuth, async (req, res): Promise<void> => {
+  try {
+    const { user } = getAuthContext(res);
+    const input = object(req.body);
+    const draftId = req.params.id === undefined
+      ? null
+      : uuid(req.params.id);
+
+    const lines = parseLines(input.lines, "productId");
+
+    const transfer = await prisma.$transaction(async tx => {
+      if (draftId) {
+        await lock(
+          tx,
+          JSON.stringify([
+            "stockroom:transfer:v1",
+            user.companyId,
+            draftId
+          ])
+        );
+      }
+
+      const draft = draftId
+        ? await tx.transfer.findFirst({
+            where: {
+              id: draftId,
+              companyId: user.companyId
+            }
+          })
+        : null;
+
+      if (draftId && !draft) {
+        throw new TransferError(404, "Transfer not found");
+      }
+
+      const sourceCode = draft
+        ? draft.sourceCode
+        : identifier(input.sourceSiteId, "source site code");
+
+      const destinationCode = draft
+        ? draft.destinationCode
+        : identifier(input.destinationSiteId, "destination site code");
+
+      if (sourceCode === destinationCode) {
+        throw new TransferError(400, "Sites must differ");
+      }
       const sites = await tx.site.findMany({ where: { companyId: user.companyId, isActive: true, code: { in: [sourceCode, destinationCode] } } });
       const source = sites.find(s => s.code === sourceCode), destination = sites.find(s => s.code === destinationCode);
       if (!source || !destination) throw new TransferError(404, "Site not found");
       await authorize(tx, user.companyId, user.id, source.id);
+
+      if (draft) {
+        if (
+          draft.sourceSiteId !== source.id ||
+          draft.destinationSiteId !== destination.id
+        ) {
+          throw new TransferError(
+            409,
+            "Draft site configuration requires reconciliation"
+          );
+        }
+
+        if (draft.status !== "DRAFT") {
+          throw new TransferError(
+            409,
+            "Only draft transfers may be dispatched"
+          );
+        }
+      }
+
       const products = await tx.product.findMany({ where: { companyId: user.companyId, isActive: true, id: { in: lines.map(l => l.id) } }, include: { units: true } });
       const prepared = lines.map(line => {
         const product = products.find(p => p.id === line.id);
@@ -133,7 +266,25 @@ router.post("/", requireAuth, async (req, res): Promise<void> => {
         return { line, product, ratio, delta, pieces, key: stockKey(user.companyId, product.code, source.code) };
       });
       for (const key of [...new Set(prepared.map(l => l.key))].sort()) await lock(tx, key);
-      const header = await tx.transfer.create({ data: { companyId: user.companyId, sourceSiteId: source.id, destinationSiteId: destination.id, sourceCode, destinationCode, dispatchedById: user.id } });
+      const header = draft
+        ? await tx.transfer.update({
+            where: { id: draft.id },
+            data: {
+              status: "DISPATCHED",
+              dispatchedById: user.id
+            }
+          })
+        : await tx.transfer.create({
+            data: {
+              companyId: user.companyId,
+              sourceSiteId: source.id,
+              destinationSiteId: destination.id,
+              sourceCode,
+              destinationCode,
+              dispatchedById: user.id,
+              status: "DISPATCHED"
+            }
+          });
       for (const { line, product, ratio, delta, pieces } of prepared) {
         const movement = await appendChecked(tx, user.companyId, product.code, source.code, user.id, -delta, pieces === null ? null : -pieces);
         await tx.transferLine.create({ data: { transferId: header.id, productId: product.id, itemCode: product.code, dispatchMovementId: movement.id,
@@ -158,6 +309,13 @@ router.post("/:id/receive", requireAuth, async (req, res): Promise<void> => {
       if (!destination) throw new TransferError(409, "Destination site requires reconciliation");
       await authorize(tx, user.companyId, user.id, destination.id);
       if (header.receipt) throw new TransferError(409, "Transfer already received");
+
+      if (header.status !== "DISPATCHED") {
+        throw new TransferError(
+          409,
+          "Transfer must be dispatched before receiving"
+        );
+      }
       if (lines.length !== header.lines.length) throw new TransferError(409, "All dispatched lines must be received together");
       const prepared = lines.map(line => {
         const original = header.lines.find(l => l.id === line.id);
@@ -204,6 +362,12 @@ router.post("/:id/receive", requireAuth, async (req, res): Promise<void> => {
           unitCode: line.unitCode, enteredQuantity: line.quantity, receivedBaseQuantity: formatBaseMilli(delta),
           shortfallBaseQuantity: formatBaseMilli(shortage), shortfallReason, receivedPieceCount: pieces, shortfallPieceCount: shortagePieces, weightVarianceFlag: varianceFlag, supervisorNote } });
       }
+
+      await tx.transfer.update({
+        where: { id },
+        data: { status: "RECEIVED" }
+      });
+
       return loadTransfer(tx, id);
     }, options);
     res.status(200).json({ transfer });

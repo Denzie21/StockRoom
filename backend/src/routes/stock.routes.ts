@@ -67,7 +67,7 @@ router.get("/", requireAuth, async (req, res): Promise<void> => {
         return { status: 409 as const, body: { error: "Weight and piece balances require reconciliation" } };
       }
       const transitResult = await tx.transferLine.aggregate({
-        where: { productId: product.id, transfer: { companyId: user.companyId, receipt: { is: null } } },
+        where: { productId: product.id, transfer: { companyId: user.companyId, status: "DISPATCHED", receipt: { is: null } } },
         _sum: { dispatchedBaseQuantity: true, dispatchedPieceCount: true },
         _count: { _all: true, dispatchedPieceCount: true },
       });

@@ -336,7 +336,14 @@ model ReceiptLine {
   @@map("receipt_lines")
 }
 
+enum TransferStatus {
+  DRAFT
+  DISPATCHED
+  RECEIVED
+}
+
 model Transfer {
+  status TransferStatus @default(DRAFT)
   requestId         String?                   @unique @map("request_id") @db.Uuid
   request           TransferRequest?          @relation(fields: [requestId], references: [id], onDelete: Restrict)
   shortfallClosure  TransferShortfallClosure?
@@ -346,12 +353,12 @@ model Transfer {
   destinationSiteId String                    @map("destination_site_id") @db.Uuid
   sourceCode        String                    @map("source_code")
   destinationCode   String                    @map("destination_code")
-  dispatchedById    String                    @map("dispatched_by_id") @db.Uuid
+  dispatchedById    String?                   @map("dispatched_by_id") @db.Uuid
   createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
   company           Company                   @relation(fields: [companyId], references: [id], onDelete: Restrict)
   sourceSite        Site                      @relation("TransferSource", fields: [sourceSiteId], references: [id], onDelete: Restrict)
   destinationSite   Site                      @relation("TransferDestination", fields: [destinationSiteId], references: [id], onDelete: Restrict)
-  dispatchedBy      TeamUser                  @relation(fields: [dispatchedById], references: [id], onDelete: Restrict)
+  dispatchedBy      TeamUser?                 @relation(fields: [dispatchedById], references: [id], onDelete: Restrict)
   lines             TransferLine[]
   receipt           TransferReceipt?
 

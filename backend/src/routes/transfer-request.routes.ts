@@ -81,7 +81,7 @@ router.post("/:id/dispatch", requireAuth, async (req, res): Promise<void> => {
         return { line, delta, key: stockKey(user.companyId, line.itemCode, source.code) };
       });
       for (const key of [...new Set(prepared.map(p => p.key))].sort()) await lock(tx, key);
-      const header = await tx.transfer.create({ data: { requestId: request.id, companyId: user.companyId, sourceSiteId: source.id, destinationSiteId: destination.id, sourceCode: source.code, destinationCode: destination.code, dispatchedById: user.id } });
+      const header = await tx.transfer.create({ data: { requestId: request.id, companyId: user.companyId, sourceSiteId: source.id, destinationSiteId: destination.id, sourceCode: source.code, destinationCode: destination.code, dispatchedById: user.id, status: "DISPATCHED" } });
       for (const { line, delta } of prepared) {
         const movement = await appendChecked(tx, user.companyId, line.itemCode, source.code, user.id, -delta, null);
         await tx.transferLine.create({ data: { transferId: header.id, productId: line.productId, itemCode: line.itemCode, dispatchMovementId: movement.id, unitCode: line.unitCode, enteredQuantity: line.enteredQuantity, baseUnit: line.baseUnit, numerator: line.numerator, denominator: line.denominator, dispatchedBaseQuantity: formatBaseMilli(delta), dispatchedPieceCount: null } });

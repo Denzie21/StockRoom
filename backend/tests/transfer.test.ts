@@ -108,7 +108,100 @@ test("transfers reconcile source, in-transit and destination stock without dupli
       assert.equal(await prisma.stockMovement.count({ where: { companyId: company.id, itemId: product.code } }), movementCount);
     }
     // TDD red must fail here (404), not at a prerequisite.
-    const first = await dispatch("0.75", "BAG");
+    // Explicit transfer lifecycle acceptance.
+    await verify("100.000", "10.000", "0.000", "110.000", 2);
+
+    const draftResult = await request(
+      "/v1/transfers/drafts",
+      st,
+      {
+        sourceSiteId: a.code,
+        destinationSiteId: b.code
+      }
+    );
+
+    assert.equal(
+      draftResult.status,
+      201,
+      "Transfer draft creation must succeed"
+    );
+
+    const draft = draftResult.body.transfer;
+
+    assert.equal(draft.status, "DRAFT");
+    assert.equal(draft.dispatchedById, null);
+
+    const storedDraft = await prisma.transfer.findUniqueOrThrow({
+      where: { id: draft.id }
+    });
+
+    assert.equal(storedDraft.status, "DRAFT");
+    assert.equal(storedDraft.dispatchedById, null);
+
+    const draftDetail = await request(
+      `/v1/transfers/${draft.id}`,
+      rt
+    );
+
+    assert.equal(draftDetail.status, 200);
+    assert.equal(draftDetail.body.transfer.status, "DRAFT");
+
+    await verify("100.000", "10.000", "0.000", "110.000", 2);
+
+    const prematureReceipt = await request(
+      `/v1/transfers/${draft.id}/receive`,
+      rt,
+      {
+        lines: [{
+          transferLineId: randomUUID(),
+          quantity: "37.500",
+          unitCode: "KG"
+        }]
+      }
+    );
+
+    assert.equal(prematureReceipt.status, 409);
+
+    assert.match(
+      prematureReceipt.body.error,
+      /dispatch/i
+    );
+
+    await verify("100.000", "10.000", "0.000", "110.000", 2);
+
+    console.log("PASS: Undispatched draft receipt rejected");
+    console.log("PASS: Draft does not change inventory");
+
+    const first = await request(
+      `/v1/transfers/${draft.id}/dispatch`,
+      st,
+      {
+        lines: dispatchInput("0.75", "BAG").lines
+      }
+    );
+
+    assert.equal(first.status, 201);
+    assert.equal(first.body.transfer.id, draft.id);
+    assert.equal(first.body.transfer.status, "DISPATCHED");
+
+    const storedDispatch = await prisma.transfer.findUniqueOrThrow({
+      where: { id: draft.id }
+    });
+
+    assert.equal(storedDispatch.status, "DISPATCHED");
+    assert.equal(storedDispatch.dispatchedById, sender.id);
+
+    const duplicateDispatch = await request(
+      `/v1/transfers/${draft.id}/dispatch`,
+      st,
+      {
+        lines: dispatchInput("0.75", "BAG").lines
+      }
+    );
+
+    assert.equal(duplicateDispatch.status, 409);
+
+    console.log("PASS: Draft dispatched exactly once");
     assert.equal(first.status, 201, "Authorized transfer dispatch must exist and succeed");
     const transfer: Transfer = first.body.transfer;
     assert.equal(transfer.status, "DISPATCHED");
@@ -147,6 +240,28 @@ test("transfers reconcile source, in-transit and destination stock without dupli
     assert.deepEqual(receipts.map(r => r.status).sort(), [200, 409]);
     assert.equal(receipts.find(r => r.status === 200)!.body.transfer.status, "RECEIVED");
     await verify("12.500", "47.500", "50.000", "60.000", 5);
+
+    const storedReceipt = await prisma.transfer.findUniqueOrThrow({
+      where: { id: draft.id }
+    });
+
+    assert.equal(storedReceipt.status, "RECEIVED");
+
+    const illegalRedispatch = await request(
+      `/v1/transfers/${draft.id}/dispatch`,
+      st,
+      {
+        lines: dispatchInput("0.75", "BAG").lines
+      }
+    );
+
+    assert.equal(illegalRedispatch.status, 409);
+
+    await verify("12.500", "47.500", "50.000", "60.000", 5);
+
+    console.log("PASS: Persisted transfer lifecycle verified");
+    console.log("PASS: Received transfer cannot be dispatched again");
+    console.log("PASS: In-transit stock reduced by exactly 37.500 KG");
     assert.equal((await receive(second, "50")).status, 200);
     assert.equal((await receive(second, "50")).status, 409);
     await verify("12.500", "97.500", "0.000", "110.000", 6);
