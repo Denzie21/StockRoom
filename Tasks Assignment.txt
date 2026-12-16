@@ -1,0 +1,20 @@
+Option 1:
+	1 Sites, users and access: SARITA VASANT DOHALE/DENNIS AGUILAR
+	2 Item master: NEHA SINGH
+	3 Stock and its history: NEHA SINGH
+	4 Receiving: DENNIS AGUILAR
+	5 Transfers: DENNIS AGUILAR
+	6 Counts and adjustments: SARITA VASANT DOHALE
+	7 Units, weight and length: SARITA VASANT DOHALE
+	8 Cutting and offcuts: RILWAN ANWAR ALI
+	9 Damaged stock and seconds: RILWAN ANWAR ALI
+	10 Loading existing data: NEHA SINGH
+	
+Option 2:
+	1. YARD TRANSFER NOTE
+	Frontend : NEHA SINGH
+	Backend : DENNIS AGUILAR
+	2. SECONDS AND SCRAP STATEMENT
+	Frontend : SARITA VASANT DOHALE
+	Backend : RILWAN ANWAR ALI
+	Data Loader : NEHA SINGH

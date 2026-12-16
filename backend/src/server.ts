@@ -1,5 +1,5 @@
 
-
+import { prisma } from "./config/prisma";
 import { env } from "./config/env";
 import app from "./app";
 import {
@@ -84,7 +84,7 @@ async function startServer(): Promise<void> {
     if (redisClient.isOpen) {
       redisClient.destroy();
     }
-
+    await prisma.$disconnect();
     await postgresPool.end();
     process.exit(1);
   }
