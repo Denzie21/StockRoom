@@ -11,6 +11,7 @@ import {
 } from "../services/inventory.service";
 
 import type {
+  WorkspaceSite,
   StockMovement,
   StockOnHand,
   MovementReasonCode,
@@ -18,15 +19,20 @@ import type {
 
 interface InventoryPanelProps {
   token: string;
+  sites: WorkspaceSite[];
+  initialSite: string;
   onUnauthorized: () => void;
 }
 
 export default function InventoryPanel({
   token,
+  sites,
+  initialSite,
   onUnauthorized,
 }: InventoryPanelProps) {
   const [itemId, setItemId] = useState("");
-  const [siteId, setSiteId] = useState("SITE-001");
+  const [siteId, setSiteId] = useState(initialSite);
+  const canRecord = sites.some(site => site.code === siteId && site.canRecord);
 
   const [stock, setStock] =
     useState<StockOnHand | null>(null);
@@ -144,6 +150,11 @@ export default function InventoryPanel({
       return;
     }
 
+    if (!sites.some(site => site.code === selectedSite)) {
+      setError("This site is unavailable. Choose an active company site.");
+      return;
+    }
+
     setItemId(selectedItem);
     setSiteId(selectedSite);
 
@@ -191,7 +202,7 @@ export default function InventoryPanel({
   ) {
     event.preventDefault();
 
-    if (!stock || busy || !scopeMatches) return;
+    if (!canRecord || !stock || busy || !scopeMatches) return;
 
     setError("");
     setSuccess("");
@@ -268,17 +279,6 @@ export default function InventoryPanel({
 
   return (
     <section className="inventory-panel">
-      <span className="eyebrow">
-        INVENTORY MANAGEMENT
-      </span>
-
-      <h2>Inventory overview</h2>
-
-      <p className="inventory-description">
-        View stock balances, manage inventory
-        and track warehouse movements.
-      </p>
-
       <InventoryDirectory
         token={token}
         disabled={busy}
@@ -318,16 +318,26 @@ export default function InventoryPanel({
             Warehouse / Site
           </label>
 
-          <input
+          <select
             id="inventory-site"
             value={siteId}
-            maxLength={128}
             disabled={busy}
-            onChange={(event) =>
-              setSiteId(event.target.value)
-            }
+            onChange={event => {
+              setSiteId(event.target.value);
+              setStock(null);
+              setMovements([]);
+              setError("");
+              setSuccess("");
+            }}
             required
-          />
+          >
+            <option disabled value="">Select a site</option>
+            {sites.map(site => (
+              <option key={site.code} value={site.code}>
+                {site.code === site.name ? site.code : site.code + " · " + site.name}
+              </option>
+            ))}
+          </select>
         </div>
 
         <button
@@ -393,6 +403,7 @@ export default function InventoryPanel({
           </div>
           <InventoryAnalytics movements={movements} />
           {/* Stock movement creation */}
+          {canRecord ? (
           <section className="movement-create">
             <span className="eyebrow">
               WAREHOUSE OPERATIONS
@@ -571,6 +582,10 @@ export default function InventoryPanel({
               automatically.
             </p>
           </section>
+
+          ) : (
+            <p className="inventory-empty">Read-only access for manual movements at this site.</p>
+          )}
 
           {/* Stock movement history */}
           <h3 className="movement-heading">

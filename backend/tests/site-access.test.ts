@@ -70,11 +70,29 @@ test("site assignment limits writes while company stock remains visible and view
     }
     const token = await login(supervisor.email, supervisor.id);
     const viewToken = await login(viewer.email, viewer.id);
+    const workspaceUrl = `${base}/auth/workspace`;
+    assert.equal((await fetch(workspaceUrl)).status, 401);
+    async function workspace(accessToken: string) {
+      const response = await fetch(`${workspaceUrl}?companyId=${foreign.id}`, {
+        headers: { Authorization: `Bearer ${accessToken}` }
+      });
+      assert.equal(response.status, 200);
+      return response.json();
+    }
+    const summary = await workspace(token);
+    assert.equal(summary.company, company.name);
+    assert.equal(summary.products, 0);
+    assert.deepEqual(summary.sites.map((site: { code: string }) => site.code), [siteA, siteB]);
+    assert.equal(summary.sites[0].canRecord, true);
+    assert.equal(summary.sites[1].canRecord, false);
+    assert.equal(summary.sites[1].movements, 1);
+    assert.equal((await workspace(viewToken)).sites[0].canRecord, false);
     assert.equal(await stock(token, siteA), 100);
     assert.equal(await stock(token, siteB), 250);
     assert.equal(await stock(viewToken, siteB), 250);
     assert.equal(await move(token, siteA), 201, "Assigned supervisor must be able to issue stock");
     assert.equal(await stock(token, siteA), 97);
+    assert.equal((await workspace(token)).sites[0].movements, 2);
     assert.equal(await move(token, siteB), 403, "Unassigned site write must be refused");
     assert.equal(await stock(token, siteB), 250, "Refused write must not change stock");
     assert.equal(await move(viewToken, siteA), 403, "Viewer must not write even at assigned site");

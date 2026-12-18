@@ -1,9 +1,9 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import DashboardPage from "./pages/DashboardPage";
 import LoginPage from "./pages/LoginPage";
-import InventoryPanel from "./components/InventoryPanel";
+
 
 import {
   logout,
@@ -16,6 +16,7 @@ import type {
 
 import "./App.css";
 import "./Auth.css";
+import "./Workspace.css";
 
 function App() {
   const [session, setSession] =
@@ -40,14 +41,14 @@ function App() {
   }
 
   // Handle invalid or expired sessions.
-  function handleUnauthorized() {
+  const handleUnauthorized = useCallback(() => {
     setSession(null);
     setLogoutError("");
 
     setNotice(
       "Your session has expired or is no longer valid. Please sign in again."
     );
-  }
+  }, []);
 
   // Monitor session expiration and validity.
   useEffect(() => {
@@ -137,61 +138,15 @@ function App() {
     );
   }
 
-  // Authenticated StockRoom workspace.
   return (
-    <div className="authenticated-workspace">
-
-      {/* Authenticated session information */}
-      <section className="session-bar">
-        <div>
-          <span className="session-indicator">
-            ● Authenticated workspace
-          </span>
-
-          <strong>
-            {session.user.name}
-          </strong>
-
-          <span className="session-email">
-            {session.user.email}
-          </span>
-        </div>
-
-        <button
-          type="button"
-          className="logout-button"
-          onClick={handleLogout}
-          disabled={loggingOut}
-        >
-          {loggingOut
-            ? "Signing out..."
-            : "Sign out"}
-        </button>
-      </section>
-
-      {/* Logout error notification */}
-      {logoutError && (
-        <p
-          className="session-error"
-          role="alert"
-        >
-          {logoutError}
-        </p>
-      )}
-
-      {/* Dashboard and inventory workspace */}
-      <DashboardPage
-        inventory={
-          <InventoryPanel
-            token={session.token}
-            onUnauthorized={
-              handleUnauthorized
-            }
-          />
-        }
-      />
-
-    </div>
+    <DashboardPage
+      key={session.token}
+      session={session}
+      onUnauthorized={handleUnauthorized}
+      onLogout={handleLogout}
+      loggingOut={loggingOut}
+      logoutError={logoutError}
+    />
   );
 }
 
