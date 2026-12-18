@@ -19,11 +19,12 @@ const EMAIL_LIMIT = 5;
 const IP_LIMIT = 20;
 const GLOBAL_LIMIT = 60;
 
-// Isolate automated test counters from development.
+// Separate Render service login counters.
+const serviceId = process.env.RENDER_SERVICE_ID?.trim();
 const namespace =
   env.NODE_ENV === "test"
     ? `stockroom:auth:test:${randomUUID()}`
-    : `stockroom:auth:${env.NODE_ENV}`;
+    : `stockroom:auth:${env.NODE_ENV}${serviceId ? ":" + serviceId : ""}`;
 
 const RATE_LIMIT_SCRIPT = `
   local window = tonumber(ARGV[1])
