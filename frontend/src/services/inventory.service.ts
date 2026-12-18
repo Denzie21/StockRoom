@@ -163,3 +163,23 @@ export async function fetchInventoryDirectory(
     token
   );
 }
+
+export interface WorkspaceSite {
+  code: string;
+  name: string;
+  assigned: boolean;
+  canRecord: boolean;
+  movements: number;
+  lastMovement: string | null;
+}
+
+export interface Workspace {
+  company: string;
+  role: string;
+  products: number;
+  sites: WorkspaceSite[];
+}
+
+export function fetchWorkspace(token: string) {
+  return requestInventory<Workspace>("/api/auth/workspace", token);
+}

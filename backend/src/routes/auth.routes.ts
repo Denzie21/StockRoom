@@ -1,4 +1,5 @@
 
+import { prisma } from "../config/prisma";
 import { Router } from "express";
 
 import type {
@@ -55,6 +56,58 @@ router.get("/me", requireAuth, (_req, res) => {
 
   res.status(200).json({
     user,
+  });
+});
+
+// Company-wide reading, assignment-scoped manual movements.
+// The movement repository independently rechecks each write.
+router.get("/workspace", requireAuth, async (_req, res): Promise<void> => {
+  const { user } = getAuthContext(res);
+  const company = await prisma.company.findUnique({
+    where: { id: user.companyId },
+    select: {
+      name: true,
+      _count: { select: { products: true } },
+      sites: {
+        where: { isActive: true },
+        orderBy: { code: "asc" },
+        select: {
+          code: true, name: true,
+          users: { where: { userId: user.id }, select: { userId: true } }
+        }
+      }
+    }
+  });
+  if (!company) {
+    res.status(403).json({ error: "Company unavailable" });
+    return;
+  }
+  const activity = await prisma.stockMovement.groupBy({
+    by: ["siteId"],
+    where: {
+      companyId: user.companyId,
+      siteId: { in: company.sites.map(site => site.code) }
+    },
+    _count: { _all: true },
+    _max: { createdAt: true }
+  });
+  const byCode = new Map(activity.map(row => [row.siteId, row]));
+  const manualRole = user.role === "ADMINISTRATOR" || user.role === "YARD_SUPERVISOR";
+  res.json({
+    company: company.name,
+    role: user.role,
+    products: company._count.products,
+    sites: company.sites.map(site => {
+      const entry = byCode.get(site.code);
+      return {
+        code: site.code,
+        name: site.name,
+        assigned: site.users.length > 0,
+        canRecord: manualRole && site.users.length > 0,
+        movements: entry?._count._all ?? 0,
+        lastMovement: entry?._max.createdAt ?? null
+      };
+    })
   });
 });
 
