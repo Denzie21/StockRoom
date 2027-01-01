@@ -9,6 +9,10 @@ model Order {
   sku      String? @db.VarChar(128)
   stock    Stock?  @relation(fields: [sku], references: [sku], onDelete: Restrict)
 
+  releaseVersion Int @default(1)
+  releaseAt DateTime? @db.Timestamptz(3)
+
+  @@index([releaseAt])
   @@index([sku])
 }
 

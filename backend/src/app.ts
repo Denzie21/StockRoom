@@ -17,6 +17,8 @@ app.use(express.json());
 app.get("/", (_req, res) => {
   res.json({
     application: "StockRoom API",
+    foundation: "v2-order-releases",
+    releaseDelayMinutes: 15,
     message: "Welcome to StockRoom",
     version: "0.1.0",
   });

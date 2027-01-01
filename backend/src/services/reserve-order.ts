@@ -6,7 +6,7 @@ export async function reserveOrder(orderKey: string, sku: string | null) {
     await client.query("BEGIN");
     // Claim the key before locking inventory. A concurrent replay waits here.
     const created = await client.query(
-      'INSERT INTO "Order" ("orderKey") VALUES ($1) ON CONFLICT ("orderKey") DO NOTHING RETURNING *',
+      'INSERT INTO "Order" ("orderKey", "releaseAt") VALUES ($1, now() + make_interval(mins => 15)) ON CONFLICT ("orderKey") DO NOTHING RETURNING *',
       [orderKey]
     );
     if (!created.rowCount) {

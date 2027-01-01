@@ -11,6 +11,7 @@ export async function startOrderServer(t: TestContext) {
   const hook = "/api/webhooks/storefront";
   const tokens: Record<string, string> = { [api]: randomUUID(), [hook]: randomUUID() };
   Object.assign(process.env, {
+    RENDER_SERVICE_NAME: "", REDIS_URL: "", REDIS_HOST: "127.0.0.1", REDIS_PORT: "16379", RENDER_SERVICE_ID: "test-" + randomUUID(),
     NODE_ENV: "test", POSTGRES_HOST: url.hostname, POSTGRES_PORT: url.port || "5432",
     POSTGRES_DB: url.pathname.slice(1), POSTGRES_USER: decodeURIComponent(url.username),
     POSTGRES_PASSWORD: decodeURIComponent(url.password),
@@ -18,6 +19,7 @@ export async function startOrderServer(t: TestContext) {
   });
   const { default: app } = require("../src/app") as typeof import("../src/app");
   const { postgresPool: db } = await import("../src/config/postgres.js");
+  const { releases } = await import("../src/services/release.js");
   const server = app.listen(0, "127.0.0.1");
   const keys: string[] = [];
   function newKey() {
@@ -27,6 +29,9 @@ export async function startOrderServer(t: TestContext) {
   }
   t.after(async () => {
     server.close();
+    if (!releases.name.startsWith("stockroom-v2-release-test-")) throw new Error("Expected test queue");
+    await releases.obliterate({ force: true });
+    await releases.close();
     try {
       await db.query('DELETE FROM "Order" WHERE "orderKey" = ANY($1::text[])', [keys]);
     } finally {

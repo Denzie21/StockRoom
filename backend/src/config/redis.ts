@@ -3,9 +3,9 @@ import { createClient } from "redis";
 import { env } from "./env";
 
 export const redisClient = createClient({
+  url: env.redisUrl,
   socket: {
-    host: env.redis.host,
-    port: env.redis.port,
+    ...(!env.redisUrl ? env.redis : {}),
     connectTimeout: 5000,
     reconnectStrategy: (retries) => {
       if (retries >= 5) {

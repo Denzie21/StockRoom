@@ -1,3 +1,4 @@
+import { editHold, schedule } from "../services/release";
 import { timingSafeEqual } from "node:crypto";
 import { Router, type RequestHandler } from "express";
 import { reserveOrder } from "../services/reserve-order";
@@ -37,10 +38,31 @@ export const createOrder: RequestHandler = async (req, res) => {
     return;
   }
   const result = await reserveOrder(key.trim(), sku?.trim() ?? null);
+  if ("order" in result.body) await schedule(result.body.order);
   res.status(result.status).json(result.body);
 };
 
 router.post("/orders", requireToken("ORDER_API_TOKEN"), createOrder);
 router.post("/webhooks/storefront", requireToken("STOREFRONT_WEBHOOK_TOKEN"), createOrder);
 
+function change(cancel: boolean): RequestHandler {
+  return async (req, res) => {
+    const id = String(req.params.id);
+    const minutes = cancel ? null : req.body?.holdMinutes;
+    if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id) ||
+        (!cancel && (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440))) {
+      res.status(400).json({ error: "Invalid ID or holdMinutes" });
+      return;
+    }
+    const order = await editHold(id, minutes);
+    if (!order) {
+      res.status(409).json({ error: "NO_ACTIVE_HOLD" });
+      return;
+    }
+    await schedule(order);
+    res.status(cancel ? 202 : 200).json({ order });
+  };
+}
+router.patch("/orders/:id", requireToken("ORDER_API_TOKEN"), change(false));
+router.post("/orders/:id/cancel", requireToken("ORDER_API_TOKEN"), change(true));
 export default router;

@@ -56,3 +56,32 @@ After k6 exits the harness checks the database, replays a winner and verifies
 that the database rejects an attempt to reserve 11 units. The replay is separate
 from the 100 measured requests. Find k6-output.txt, k6-summary.json and
 database.json under ~/StockRoom-Private/v2-local/K6-<run UUID>/.
+
+## BullMQ release timer
+
+Run the v2 Compose Redis and PostgreSQL containers, then run npm ci and
+npm run check:orders from backend with Node 22. Tests use 127.0.0.1 ports
+16379 and 15432 and a fresh queue per test process. The release test inspects
+the real 15-minute job and its replacement, promotes a simulated elapsed
+timeout and runs a cancellation through the worker. The k6 check remains
+available with npm run check:reservations.
+
+Both intake routes persist a 15-minute deadline. The API bearer token also
+authorizes these operations on the UUID returned by order creation.
+
+- PATCH /api/orders/:id with {"holdMinutes":20} starts a new 1–1440 minute
+  window from the change. A replay of the original POST keeps the deadline.
+- POST /api/orders/:id/cancel marks an open order CANCEL_PENDING and schedules
+  release after one second. A closed or expired hold returns 409.
+
+The worker shares the API process. It locks the order and checks the version
+and deadline before releasing one reserved unit and setting CANCELLED or
+EXPIRED. Key-only orders have no stock to release. Every minute and at startup
+the API rebuilds missing jobs from open PostgreSQL deadlines. Delayed tasks
+can run late while a free web instance sleeps. Startup restores overdue jobs.
+
+For stockroom-staging-api only, npm start runs migrations in the stockroom_v2
+schema before binding the HTTP port. Use a direct PostgreSQL DATABASE_URL,
+REDIS_URL, Node 22, npm ci --include=dev and distinct ORDER_API_TOKEN and
+STOREFRONT_WEBHOOK_TOKEN secrets. The staging root identifies v2-order-releases.
+The separate release service should stay on its Phase 1 branch.
