@@ -23,7 +23,8 @@ async function main() {
   }
   const env = { ...process.env, NODE_ENV: "test",
     DATABASE_URL: `postgresql://stockroom_v2:${password}@127.0.0.1:15432/stockroom_v2_orders_test` };
-  for (const script of ["db:deploy", "build", "test:orders"]) {
+  const load = process.argv.includes("--load");
+  for (const script of ["db:deploy", "build", "test:orders", ...(load ? ["test:load"] : [])]) {
     execFileSync(process.execPath, [process.env.npm_execpath, "run", script],
       { env, stdio: "inherit" });
   }

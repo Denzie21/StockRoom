@@ -42,5 +42,5 @@ export async function startOrderServer(t: TestContext) {
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
       body: JSON.stringify({ orderKey }),
     });
-  return { api, hook, tokens, post, db, newKey };
+  return { api, hook, tokens, post, db, newKey, base: `http://127.0.0.1:${address.port}` };
 }

@@ -12,6 +12,8 @@
     "start": "node dist/server.js",
     "db:deploy": "prisma migrate deploy",
     "check:orders": "node scripts/check-orders.cjs",
+    "check:reservations": "node scripts/check-orders.cjs --load",
+    "test:load": "node --import tsx --test tests/reservation-load.test.ts",
     "test:orders": "node --import tsx --test tests/orders.test.ts tests/webhook-replay.test.ts",
     "typecheck": "tsc --noEmit"
   },

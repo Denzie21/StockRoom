@@ -6,4 +6,15 @@ model Order {
   id       String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orderKey String @unique @db.VarChar(128)
   status   String @default("PENDING")
+  sku      String? @db.VarChar(128)
+  stock    Stock?  @relation(fields: [sku], references: [sku], onDelete: Restrict)
+
+  @@index([sku])
+}
+
+model Stock {
+  sku      String  @id @db.VarChar(128)
+  onHand   Int
+  reserved Int     @default(0)
+  orders   Order[]
 }
