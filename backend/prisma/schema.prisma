@@ -1,0 +1,9 @@
+datasource db {
+  provider = "postgresql"
+}
+
+model Order {
+  id       String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orderKey String @unique @db.VarChar(128)
+  status   String @default("PENDING")
+}

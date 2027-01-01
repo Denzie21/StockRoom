@@ -10,6 +10,9 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
+    "db:deploy": "prisma migrate deploy",
+    "check:orders": "node scripts/check-orders.cjs",
+    "test:orders": "node --import tsx --test tests/orders.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [],
@@ -27,11 +30,20 @@
     "@types/express": "^5.0.6",
     "@types/node": "^22.20.7",
     "@types/pg": "^8.23.1",
+    "prisma": "7.10.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3"
   },
   "engines": {
     "node": "22.x"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.1"
+    },
+    "prisma": {
+      "mysql2": "3.27.0"
+    }
+  }
 }
