@@ -32,8 +32,8 @@ export const env = {
   NODE_ENV: process.env.NODE_ENV || "development",
   PORT: parsePort("PORT", 5000),
 
-  staging: process.env.RENDER_SERVICE_NAME === "stockroom-staging-api",
-  postgres: process.env.RENDER_SERVICE_NAME === "stockroom-staging-api" ? {
+  staging: process.env.STOCKROOM_V2_STAGING === "true",
+  postgres: process.env.STOCKROOM_V2_STAGING === "true" ? {
     connectionString: requireEnv("DATABASE_URL"),
     options: "-c search_path=stockroom_v2",
   } : {
