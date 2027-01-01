@@ -12,7 +12,7 @@
     "start": "node dist/server.js",
     "db:deploy": "prisma migrate deploy",
     "check:orders": "node scripts/check-orders.cjs",
-    "test:orders": "node --import tsx --test tests/orders.test.ts",
+    "test:orders": "node --import tsx --test tests/orders.test.ts tests/webhook-replay.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [],
