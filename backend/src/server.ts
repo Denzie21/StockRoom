@@ -1,5 +1,5 @@
-
-
+import http from "http";
+import { prisma } from "./config/prisma";
 import { env } from "./config/env";
 import { startWorker, reconcile, releases } from "./services/release";
 import app from "./app";
@@ -12,6 +12,7 @@ import {
   connectRedis,
   checkRedisConnection,
 } from "./config/redis";
+import { initSocketServer } from "./realtime/socket";
 
 async function startServer(): Promise<void> {
   try {
@@ -103,10 +104,20 @@ async function startServer(): Promise<void> {
     if (redisClient.isOpen) {
       redisClient.destroy();
     }
-
+    await prisma.$disconnect();
     await postgresPool.end();
     process.exit(1);
   }
 }
 
 void startServer();
+
+const PORT = Number(process.env.PORT ?? 5000);
+const CORS_ORIGIN = process.env.CORS_ORIGIN ?? "http://localhost:5173";
+
+const httpServer = http.createServer(app);
+initSocketServer(httpServer, CORS_ORIGIN);
+
+httpServer.listen(PORT, () => {
+  console.log(`StockRoom API + Socket.io listening on http://localhost:${PORT}`);
+});

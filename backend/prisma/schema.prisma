@@ -1,3 +1,9 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
 datasource db {
   provider = "postgresql"
 }
@@ -21,4 +27,114 @@ model Stock {
   onHand   Int
   reserved Int     @default(0)
   orders   Order[]
+}
+
+model StockMovement {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  sourceMovementRef String? @unique @map("source_movement_ref")
+
+  itemId   String @map("item_id")
+  siteId   String @map("site_id")
+  quantity Int
+  actorId  String @map("actor_id")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([itemId, siteId])
+  @@index([actorId])
+  @@index([createdAt])
+  @@map("stock_movements")
+}
+
+model Company {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  sites        Site[]
+  staffRoles   StaffRole[]
+  itemVariants ItemVariant[]
+
+  @@map("companies")
+}
+
+model Site {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  locations Location[]
+
+  @@index([companyId])
+  @@map("sites")
+}
+
+model Location {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  siteId    String   @map("site_id") @db.Uuid
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId])
+  @@map("locations")
+}
+
+model StaffRole {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@map("staff_roles")
+}
+
+model ItemVariant {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  code      String
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("item_variants")
+}
+
+enum CountStatus {
+  PENDING        // Difference != 0; awaiting approval
+  APPROVED       // Difference != 0; approved and adjustment written to ledger
+  REJECTED       // Difference != 0; rejected, no adjustment
+  NO_DIFFERENCE  // Difference == 0; no approval or adjustment needed
+}
+
+model StockCount {
+  id                   String      @id @default(uuid())
+  itemId               String
+  siteId               String
+  countedQuantity      Int
+  systemQuantity       Int
+  difference           Int         // countedQuantity - systemQuantity
+  status               CountStatus @default(PENDING)
+  reason               String?     // Adjustment reason (required on approval)
+  countedBy            String      // actorId of the person counting
+  approvedBy           String?     // actorId of the approver
+  approvedAt           DateTime?
+  adjustmentMovementId String?     @unique // Links to the ledger record once approved
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+
+  @@index([itemId, siteId])
+  @@index([status])
+  @@map("stock_counts")
 }
