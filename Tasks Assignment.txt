@@ -1,3 +1,5 @@
+Phase 1
+
 Option 1:
 	1 Sites, users and access: SARITA VASANT DOHALE/DENNIS AGUILAR
 	2 Item master: NEHA SINGH
@@ -18,3 +20,13 @@ Option 2:
 	Frontend : SARITA VASANT DOHALE
 	Backend : RILWAN ANWAR ALI
 	Data Loader : NEHA SINGH
+	
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+Phase 2
+
+1 Orders : NEHA SINGH
+2 Choosing where an order is filled from: DENNIS AGUILAR
+3 Picking, packing and dispatch: RILWAN ANWAR ALI
+4 Returns and reordering: SARITA VASANT DOHALE
+5 Kovai Build Mart: DENNIS AGUILAR/ NEHA SINGH
