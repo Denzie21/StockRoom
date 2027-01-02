@@ -1,4 +1,3 @@
-
 import dotenv from "dotenv";
 import path from "node:path";
 import { defineConfig } from "prisma/config";
@@ -9,31 +8,14 @@ dotenv.config({
 
 function requireEnv(name: string): string {
   const value = process.env[name];
-
-  if (!value) {
-    throw new Error(`Missing environment variable: ${name}`);
-  }
-
+  if (!value) throw new Error(`Missing environment variable: ${name}`);
   return value;
 }
 
-const user = encodeURIComponent(
-  requireEnv("POSTGRES_USER")
-);
-
-const password = encodeURIComponent(
-  requireEnv("POSTGRES_PASSWORD")
-);
-
-const database = encodeURIComponent(
-  requireEnv("POSTGRES_DB")
-);
-
-const host = process.env.POSTGRES_HOST || "127.0.0.1";
-const port = process.env.POSTGRES_PORT || "5432";
-
 const databaseUrl =
-  `postgresql://${user}:${password}@${host}:${port}/${database}?schema=public`;
+  process.env.STOCKROOM_V2_STAGING === "true"
+    ? requireEnv("DATABASE_URL")
+    : `postgresql://${encodeURIComponent(requireEnv("POSTGRES_USER"))}:${encodeURIComponent(requireEnv("POSTGRES_PASSWORD"))}@${process.env.POSTGRES_HOST || "127.0.0.1"}:${process.env.POSTGRES_PORT || "5432"}/${encodeURIComponent(requireEnv("POSTGRES_DB"))}?schema=public`;
 
 export default defineConfig({
   schema: "prisma/schema.prisma",

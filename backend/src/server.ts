@@ -1,6 +1,7 @@
 import http from "http";
 import { prisma } from "./config/prisma";
 import { env } from "./config/env";
+import { startWorker, reconcile, releases } from "./services/release";
 import app from "./app";
 import {
   postgresPool,
@@ -37,9 +38,24 @@ async function startServer(): Promise<void> {
 
     console.log("Redis connected successfully");
 
+    if (env.staging) {
+      const { rows } = await postgresPool.query("SELECT current_schema() AS schema");
+      if (rows[0].schema !== "stockroom_v2") throw new Error("Incorrect staging schema");
+    }
+    const worker = startWorker();
+    await worker.waitUntilReady();
+    await reconcile();
+    let syncing = false;
+    const timer = setInterval(async () => {
+      if (syncing) return;
+      syncing = true;
+      try { await reconcile(); }
+      catch { console.error("Release reconciliation failed"); }
+      finally { syncing = false; }
+    }, 60000);
     const server = app.listen(
       env.PORT,
-      "127.0.0.1",
+      env.staging ? "0.0.0.0" : "127.0.0.1",
       () => {
         console.log("==============================");
         console.log("StockRoom API is running");
@@ -62,6 +78,9 @@ async function startServer(): Promise<void> {
 
       server.close(async () => {
         try {
+          clearInterval(timer);
+          await worker.close();
+          await releases.close();
           await postgresPool.end();
 
           if (redisClient.isOpen) {

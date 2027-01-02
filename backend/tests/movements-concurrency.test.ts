@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import { PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
+import { prisma } from "../src/config/prisma";
 const BASE_URL = process.env.API_BASE_URL ?? "http://localhost:5000";
 
 async function run50ParallelMovementsTest() {

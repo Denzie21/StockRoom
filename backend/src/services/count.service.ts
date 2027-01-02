@@ -1,6 +1,5 @@
-import { PrismaClient, CountStatus } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import { CountStatus } from "../generated/prisma/client";
+import { prisma } from "../config/prisma";
 
 interface CreateCountInput {
   itemId: string;

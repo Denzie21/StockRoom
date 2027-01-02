@@ -8,6 +8,27 @@ datasource db {
   provider = "postgresql"
 }
 
+model Order {
+  id       String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orderKey String @unique @db.VarChar(128)
+  status   String @default("PENDING")
+  sku      String? @db.VarChar(128)
+  stock    Stock?  @relation(fields: [sku], references: [sku], onDelete: Restrict)
+
+  releaseVersion Int @default(1)
+  releaseAt DateTime? @db.Timestamptz(3)
+
+  @@index([releaseAt])
+  @@index([sku])
+}
+
+model Stock {
+  sku      String  @id @db.VarChar(128)
+  onHand   Int
+  reserved Int     @default(0)
+  orders   Order[]
+}
+
 model StockMovement {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
 

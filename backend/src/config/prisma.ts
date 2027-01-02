@@ -3,13 +3,10 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../generated/prisma/client";
 import { env } from "./env";
 
-const user = encodeURIComponent(env.postgres.user);
-const password = encodeURIComponent(env.postgres.password);
-const database = encodeURIComponent(env.postgres.database);
-
 const connectionString =
-  `postgresql://${user}:${password}` +
-  `@${env.postgres.host}:${env.postgres.port}/${database}`;
+  "connectionString" in env.postgres
+    ? env.postgres.connectionString
+    : `postgresql://${encodeURIComponent(env.postgres.user)}:${encodeURIComponent(env.postgres.password)}@${env.postgres.host}:${env.postgres.port}/${encodeURIComponent(env.postgres.database)}`;
 
 const adapter = new PrismaPg({
   connectionString,
