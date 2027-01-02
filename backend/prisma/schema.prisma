@@ -89,3 +89,31 @@ model ItemVariant {
   @@index([companyId])
   @@map("item_variants")
 }
+
+enum CountStatus {
+  PENDING        // Difference != 0; awaiting approval
+  APPROVED       // Difference != 0; approved and adjustment written to ledger
+  REJECTED       // Difference != 0; rejected, no adjustment
+  NO_DIFFERENCE  // Difference == 0; no approval or adjustment needed
+}
+
+model StockCount {
+  id                   String      @id @default(uuid())
+  itemId               String
+  siteId               String
+  countedQuantity      Int
+  systemQuantity       Int
+  difference           Int         // countedQuantity - systemQuantity
+  status               CountStatus @default(PENDING)
+  reason               String?     // Adjustment reason (required on approval)
+  countedBy            String      // actorId of the person counting
+  approvedBy           String?     // actorId of the approver
+  approvedAt           DateTime?
+  adjustmentMovementId String?     @unique // Links to the ledger record once approved
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+
+  @@index([itemId, siteId])
+  @@index([status])
+  @@map("stock_counts")
+}
